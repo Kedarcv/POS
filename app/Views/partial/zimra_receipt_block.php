@@ -15,6 +15,7 @@ use App\Libraries\Zimra_lib;
 
 $zimra_lib = new Zimra_lib();
 $isFiscalized = !empty($zimra['success']);
+$compact = !empty($compact);
 
 $saleNumeric = $sale_id_num ?? (isset($sale_id) ? preg_replace('/[^0-9]/', '', (string)$sale_id) : '');
 
@@ -38,11 +39,13 @@ if (!empty($qrUrl)) {
 }
 ?>
 
-<div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
+<?php if (!$compact) { ?>
+    <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
+<?php } ?>
 <div id="receipt_qr_block" style="text-align: center; padding: 2px 0;">
     <?php if (!empty($qrDataUri)): ?>
-        <div style="margin: 3px auto 5px; display: inline-block; background: #fff; padding: 4px; border: 1px solid #000;">
-            <img src="<?= $qrDataUri ?>" alt="" style="width: 115px; height: 115px; display: block; margin: 0 auto;" onerror="this.style.display='none'">
+        <div style="margin: 3px auto 5px; display: inline-block; background: #fff; padding: <?= $compact ? '2px' : '4px' ?>; border: 1px solid #000;">
+            <img src="<?= $qrDataUri ?>" alt="" style="width: <?= $compact ? '90px' : '115px' ?>; height: <?= $compact ? '90px' : '115px' ?>; display: block; margin: 0 auto;" onerror="this.style.display='none'">
         </div>
     <?php endif; ?>
 
@@ -63,11 +66,13 @@ if (!empty($qrUrl)) {
         </div>
     <?php endif; ?>
 
-    <div style="font-size: 75%; color: #555; margin-top: 2px;">
-        <?= $statusNotice ?>
-    </div>
+    <?php if (!$compact) { ?>
+        <div style="font-size: 75%; color: #555; margin-top: 2px;">
+            <?= $statusNotice ?>
+        </div>
 
-    <div style="font-weight: bold; font-size: 85%; margin-top: 4px;">
-        Thank you for shopping with us!
-    </div>
+        <div style="font-weight: bold; font-size: 85%; margin-top: 4px;">
+            Thank you for shopping with us!
+        </div>
+    <?php } ?>
 </div>

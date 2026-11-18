@@ -15,8 +15,11 @@
         // straight to the configured physical printer for this role
         // (receipt/invoice/takings can each be their own printer), no OS
         // print dialog involved.
+        var autoCut = <?= !empty($config['auto_cut_receipt']) || !isset($config['auto_cut_receipt']) ? 'true' : 'false' ?>;
+
         if (window.beamlinkPrint) {
-            return window.beamlinkPrint.printSilently(role, configuredDevice).then(function(result) {
+            var qrMatrix = window.receiptQrMatrix || [];
+            return window.beamlinkPrint.printSilently(role, configuredDevice, autoCut, qrMatrix).then(function(result) {
                 if (!result.success && result.error) {
                     console.error('Print failed:', result.error);
                 }

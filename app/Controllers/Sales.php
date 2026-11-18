@@ -1396,6 +1396,11 @@ class Sales extends Secure_Controller
         return view('sales/receipt', $data);
     }
 
+    public function getTestReceipt(): string
+    {
+        return view('sales/receipt_test', ['config' => $this->config]);
+    }
+
     /**
      * GET /sales/reprint_last — jumps to the receipt for the most recent
      * completed sale rung up by the current employee, for the "Print Last

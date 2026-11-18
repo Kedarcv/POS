@@ -8,6 +8,8 @@ use App\Models\Zimra_fiscal_day;
 use App\Models\Zimra_receipt;
 use App\Models\Zimra_settings;
 use App\Models\Zimra_tax_map;
+use chillerlan\QRCode\Data\QRMatrix;
+use chillerlan\QRCode\Output\QRGdImagePNG;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 
@@ -640,35 +642,63 @@ class Zimra_lib
      */
     public function renderQrDataUri(string $qrUrl): string
     {
-        if (empty($qrUrl)) {
+        if ($qrUrl === '') {
             return '';
         }
 
         try {
-            if (class_exists(QRCode::class)) {
-                // SVG output generates vector SVG without needing PHP GD / Imagick
-                $options = new QROptions([
-                    'outputType'  => QRCode::OUTPUT_MARKUP_SVG,
-                    'imageBase64' => true,
-                    'scale'       => 4,
-                ]);
-                return (new QRCode($options))->render($qrUrl);
-            }
+            return (new QRCode(new QROptions([
+                'outputBase64' => true,
+                'scale'        => 4,
+            ])))->render($qrUrl);
         } catch (\Throwable $e) {
-            try {
-                if (class_exists(QRCode::class)) {
-                    $options = new QROptions([
-                        'outputType'  => QRCode::OUTPUT_IMAGE_PNG,
-                        'imageBase64' => true,
-                    ]);
-                    return (new QRCode($options))->render($qrUrl);
-                }
-            } catch (\Throwable $t) {
-                log_message('error', 'renderQrDataUri failed: ' . $t->getMessage());
-            }
+            log_message('error', 'renderQrDataUri SVG failed: ' . $e->getMessage());
+        }
+
+        try {
+            return (new QRCode(new QROptions([
+                'outputInterface' => QRGdImagePNG::class,
+                'outputBase64'    => true,
+                'scale'           => 4,
+            ])))->render($qrUrl);
+        } catch (\Throwable $e) {
+            log_message('error', 'renderQrDataUri PNG failed: ' . $e->getMessage());
         }
 
         return '';
+    }
+
+    /**
+     * Returns the QR matrix as rows of '0'/'1' characters so the desktop bridge
+     * can print the code as an ESC/POS bitmap on text-only receipt printers.
+     *
+     * @return string[]
+     */
+    public function getQrMatrixRows(string $qrUrl): array
+    {
+        if ($qrUrl === '') {
+            return [];
+        }
+
+        try {
+            $matrix = (new QRCode(new QROptions()))->getQRMatrix();
+            $size   = $matrix->getSize();
+            $rows   = [];
+
+            for ($y = 0; $y < $size; $y++) {
+                $row = '';
+                for ($x = 0; $x < $size; $x++) {
+                    $row .= ($matrix->get($x, $y) & QRMatrix::IS_DARK) !== 0 ? '1' : '0';
+                }
+                $rows[] = $row;
+            }
+
+            return $rows;
+        } catch (\Throwable $e) {
+            log_message('error', 'getQrMatrixRows failed: ' . $e->getMessage());
+
+            return [];
+        }
     }
 
     /**

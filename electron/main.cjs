@@ -143,6 +143,119 @@ function findFreePort(start, attempts = 50) {
     });
 }
 
+function sendRawBytes(deviceName, payload, docName, labels) {
+    if (!isWin || !deviceName) return;
+
+    const encodedPayload = Buffer.from(payload).toString('base64');
+    const safeName = deviceName.replace(/'/g, "''");
+    const safeDoc = docName.replace(/'/g, "''");
+    const script = `
+$printerName = '${safeName}'
+$payload = '${encodedPayload}'
+$signature = @'
+using System;
+using System.Runtime.InteropServices;
+public static class RawCutPrinter
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DOCINFO
+    {
+        [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+        [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+    }
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool OpenPrinter(string pPrinterName, out IntPtr phPrinter, IntPtr pDefault);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool ClosePrinter(IntPtr hPrinter);
+    [DllImport("winspool.drv", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr StartDocPrinter(IntPtr hPrinter, int Level, ref DOCINFO pDocInfo);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool EndDocPrinter(IntPtr hPrinter);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool StartPagePrinter(IntPtr hPrinter);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool EndPagePrinter(IntPtr hPrinter);
+    [DllImport("winspool.drv", SetLastError = true)]
+    public static extern bool WritePrinter(IntPtr hPrinter, IntPtr pBytes, int dwCount, out int dwWritten);
+}
+'@
+Add-Type -TypeDefinition $signature
+$bytes = [Convert]::FromBase64String($payload)
+$handle = [IntPtr]::Zero
+if (-not [RawCutPrinter]::OpenPrinter($printerName, [ref]$handle, [IntPtr]::Zero)) { Write-Error "OpenPrinter failed for $printerName"; exit 1 }
+try {
+    $doc = New-Object -TypeName 'RawCutPrinter+DOCINFO'
+    $doc.pDocName = '${safeDoc}'
+    $doc.pOutputFile = $null
+    $doc.pDataType = 'RAW'
+    $docHandle = [RawCutPrinter]::StartDocPrinter($handle, 1, [ref]$doc)
+    if ($docHandle -eq [IntPtr]::Zero) { Write-Error "StartDocPrinter failed for $printerName"; exit 2 }
+    [void][RawCutPrinter]::StartPagePrinter($handle)
+    $buffer = [Runtime.InteropServices.Marshal]::AllocHGlobal($bytes.Length)
+    try {
+        [Runtime.InteropServices.Marshal]::Copy($bytes, 0, $buffer, $bytes.Length)
+        $written = 0
+        [void][RawCutPrinter]::WritePrinter($handle, $buffer, $bytes.Length, [ref]$written)
+    } finally {
+        [Runtime.InteropServices.Marshal]::FreeHGlobal($buffer)
+    }
+    [void][RawCutPrinter]::EndPagePrinter($handle)
+    [void][RawCutPrinter]::EndDocPrinter($handle)
+} finally {
+    [void][RawCutPrinter]::ClosePrinter($handle)
+}
+`;
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { windowsHide: true });
+    let output = '';
+    if (child.stdout) child.stdout.on('data', (buf) => { output += buf.toString(); });
+    if (child.stderr) child.stderr.on('data', (buf) => { output += buf.toString(); });
+    child.on('error', (err) => log(`${labels.join('/')} error for ${deviceName}: ${err.message}`));
+    child.on('close', (code) => {
+        const detail = output.trim();
+        const suffix = code === 0 ? '' : ` (exit ${code}${detail ? `: ${detail}` : ''})`;
+        labels.forEach(label => log(`${label} ${code === 0 ? 'sent' : 'failed'} to ${deviceName}${suffix}`));
+    });
+}
+
+function sendRawCut(deviceName) {
+    sendRawBytes(deviceName, Buffer.from([0x0a, 0x0a, 0x0a, 0x1d, 0x56, 0x42, 0x00]), 'Receipt cut', ['Raw cut']);
+}
+
+function sendRawReceiptExtras(deviceName, qrMatrix, autoCut) {
+    const scale = 6;
+    const modules = qrMatrix[0].length;
+    const widthDots = modules * scale;
+    const bytesPerRow = Math.ceil(widthDots / 8);
+    const rows = qrMatrix.map(row => {
+        const scaled = row.split('').map(bit => bit.repeat(scale)).join('');
+        const bytes = Buffer.alloc(bytesPerRow);
+        for (let x = 0; x < widthDots; x++) {
+            if (scaled[x] === '1') bytes[x >> 3] |= 0x80 >> (x & 7);
+        }
+        return bytes;
+    });
+
+    const parts = [
+        Buffer.from([0x1b, 0x40, 0x1b, 0x61, 0x01, 0x0a, 0x0a]),
+        Buffer.from([
+            0x1d, 0x76, 0x30, 0x00,
+            bytesPerRow & 0xff, (bytesPerRow >> 8) & 0xff,
+            rows.length & 0xff, (rows.length >> 8) & 0xff,
+        ]),
+        ...rows,
+        Buffer.from([0x0a, 0x0a]),
+    ];
+    const labels = ['Raw QR'];
+    if (autoCut) {
+        parts.push(Buffer.from([0x1d, 0x56, 0x42, 0x00]));
+        labels.push('Raw cut');
+    }
+
+    sendRawBytes(deviceName, Buffer.concat(parts), 'Receipt QR', labels);
+}
+
 /* ------------------------------------------------------------------ *
  * Desktop integration
  * ------------------------------------------------------------------ */
@@ -329,7 +442,7 @@ async function resolvePrinter(event, printerRole, preferredName = '') {
 // Native printing — bypasses the OS print dialog and sends straight to the
 // configured physical printer, falling back to whichever connected printer
 // the OS reports when the configured one is missing.
-ipcMain.handle('print-silently', async (event, printerRole, preferredName) => {
+ipcMain.handle('print-silently', async (event, printerRole, preferredName, autoCut, qrMatrix) => {
     const resolved = await resolvePrinter(event, printerRole, preferredName);
 
     if (!resolved.name) {
@@ -343,12 +456,22 @@ ipcMain.handle('print-silently', async (event, printerRole, preferredName) => {
     return new Promise((resolve) => {
         event.sender.print(
             { silent: true, printBackground: true, deviceName: resolved.name, margins: { marginType: 'none' } },
-            (success, failureReason) => resolve({
-                success,
-                error: success ? null : (failureReason || 'The printer did not accept the receipt.'),
-                printer: resolved.name,
-                source: resolved.source,
-            }),
+            (success, failureReason) => {
+                log(`Print ${success ? 'succeeded' : 'failed'} on ${resolved.name}${success ? '' : `: ${failureReason || 'unknown error'}`}`);
+                if (success && printerRole === 'receipt_printer') {
+                    if (Array.isArray(qrMatrix) && qrMatrix.length) {
+                        sendRawReceiptExtras(resolved.name, qrMatrix, autoCut);
+                    } else if (autoCut) {
+                        sendRawCut(resolved.name);
+                    }
+                }
+                resolve({
+                    success,
+                    error: success ? null : (failureReason || 'The printer did not accept the receipt.'),
+                    printer: resolved.name,
+                    source: resolved.source,
+                });
+            },
         );
     });
 });
@@ -427,6 +550,66 @@ function initAutoLaunch() {
     return settings.openAtLogin;
 }
 
+async function printTestReceipt() {
+    if (!PORT) {
+        log('Test receipt requested before the local server was ready');
+        return;
+    }
+
+    log('Printing test receipt');
+    const win = new BrowserWindow({
+        width: 1,
+        height: 1,
+        show: false,
+        webPreferences: { nodeIntegration: false, contextIsolation: true, preload: preloadPath },
+    });
+
+    try {
+        await win.loadURL(`http://127.0.0.1:${PORT}/sales/testReceipt`);
+
+        const configured = (readSettings().printers || {}).receipt_printer || '';
+        let deviceName = configured;
+
+        if (!deviceName) {
+            const printers = await win.webContents.getPrintersAsync();
+            const printerText = (printer) => `${printer.displayName || ''} ${printer.name || ''}`;
+            const match = printers.find((printer) =>
+                RECEIPT_PRINTER_PATTERN.test(printerText(printer))
+                && !VIRTUAL_PRINTER_PATTERN.test(printerText(printer)))
+                || printers.find((printer) => printer.isDefault);
+            deviceName = match ? match.name : '';
+        }
+
+        if (!deviceName) {
+            throw new Error('No receipt printer configured');
+        }
+
+        const qrMatrix = await win.webContents.executeJavaScript('window.receiptQrMatrix || []');
+
+        win.webContents.print(
+            { silent: true, printBackground: true, deviceName, margins: { marginType: 'none' } },
+            (success, failureReason) => {
+                log(`Test receipt print ${success ? 'succeeded' : 'failed'} on ${deviceName}${success ? '' : `: ${failureReason || 'unknown error'}`}`);
+                if (success) {
+                    if (Array.isArray(qrMatrix) && qrMatrix.length) {
+                        sendRawReceiptExtras(deviceName, qrMatrix, true);
+                    } else {
+                        sendRawCut(deviceName);
+                    }
+                }
+                if (!win.isDestroyed()) win.close();
+            },
+        );
+
+        setTimeout(() => {
+            if (!win.isDestroyed()) win.close();
+        }, 10000);
+    } catch (err) {
+        log(`Test receipt failed: ${err.message}`);
+        if (!win.isDestroyed()) win.close();
+    }
+}
+
 function buildMenu() {
     const settings = readSettings();
 
@@ -447,6 +630,11 @@ function buildMenu() {
                     },
                 },
                 { type: 'separator' },
+                {
+                    label: '&Print Test Receipt',
+                    accelerator: 'CmdOrCtrl+Alt+T',
+                    click: () => printTestReceipt(),
+                },
                 {
                     label: 'Open logs folder',
                     click: () => shell.openPath(logsDir),

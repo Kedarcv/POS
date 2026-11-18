@@ -42,7 +42,7 @@ $request = Services::request();
         <link rel="stylesheet" href="resources/css/ospos_print-2ba645b044.css">
         <link rel="stylesheet" href="resources/css/ospos-9ead7561a7.css">
         <link rel="stylesheet" href="resources/css/popupbox-7b616030b0.css">
-        <link rel="stylesheet" href="resources/css/receipt-a171207d8e.css">
+        <link rel="stylesheet" href="resources/css/receipt-f58a1ae61b.css">
         <link rel="stylesheet" href="resources/css/register-32d6791f29.css">
         <link rel="stylesheet" href="resources/css/reports-407b727797.css">
         <!-- endinject -->
@@ -84,7 +84,7 @@ $request = Services::request();
         <!-- endinject -->
     <?php else : ?>
         <!--inject:prod:css -->
-        <link rel="stylesheet" href="resources/opensourcepos-c3c51fd7e7.min.css">
+        <link rel="stylesheet" href="resources/opensourcepos-18b6170ba0.min.css">
         <!-- endinject -->
 
         <!-- Tweaks to the UI for a particular theme should drop here  -->

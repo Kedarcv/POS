@@ -7,7 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // supported, this is its Electron-native equivalent).
 contextBridge.exposeInMainWorld('beamlinkPrint', {
     // printerRole: 'receipt_printer' | 'invoice_printer' | 'takings_printer'
-    printSilently: (printerRole, preferredName) => ipcRenderer.invoke('print-silently', printerRole, preferredName),
+    printSilently: (printerRole, preferredName, autoCut, qrMatrix) => ipcRenderer.invoke('print-silently', printerRole, preferredName, autoCut, qrMatrix),
     listPrinters: () => ipcRenderer.invoke('list-printers'),
     getSelectedPrinter: (printerRole) => ipcRenderer.invoke('get-selected-printer', printerRole),
     resolvePrinter: (printerRole, preferredName) => ipcRenderer.invoke('resolve-printer', printerRole, preferredName),

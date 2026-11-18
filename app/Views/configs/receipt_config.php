@@ -12,6 +12,12 @@
             <ul id="receipt_error_message_box" class="error_message_box"></ul>
 
             <div class="form-group form-group-sm">
+                <div class="col-xs-10 col-xs-offset-2">
+                    <a href="<?= site_url('sales/testReceipt') ?>" target="_blank" class="btn btn-default btn-sm" id="test_receipt_button">Print Test Receipt</a>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.receipt_template'), 'receipt_template', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-2">
                     <?= form_dropdown(

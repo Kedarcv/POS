@@ -196,6 +196,7 @@ $routes->get('sales/sendPdf/(:num)', 'Sales::getSendPdf/$1');
 $routes->get('sales/sendPdf/(:num)/(:any)', 'Sales::getSendPdf/$1/$2');
 $routes->get('sales/sendReceipt/(:num)', 'Sales::getSendReceipt/$1');
 $routes->get('sales/receipt/(:num)', 'Sales::getReceipt/$1');
+$routes->get('sales/testReceipt', 'Sales::getTestReceipt');
 $routes->get('sales/reprint_last', 'Sales::getReprintLast');
 $routes->get('sales/invoice/(:num)', 'Sales::getInvoice/$1');
 $routes->get('sales/edit/(:num)', 'Sales::getEdit/$1');
