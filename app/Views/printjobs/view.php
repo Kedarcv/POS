@@ -32,7 +32,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
 <div class="row">
     <div class="col-xs-12">
         <h3 style="margin-top:0;">
-            <a href="<?= base_url('printjobs') ?>" class="text-muted" style="text-decoration:none;"><i class="bi bi-arrow-left"></i></a>
+            <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
             <?= esc($title) ?>
             <span class="label" style="background: <?= $status_config[$job->status]['color'] ?? '#999' ?>; font-size: 0.5em; vertical-align: middle;">
                 <?= $status_config[$job->status]['label'] ?? $job->status ?>

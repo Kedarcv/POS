@@ -24,6 +24,7 @@ class Customer extends Person
         'discount',
         'discount_type',
         'company_name',
+        'customer_type',
         'package_id',
         'points',
         'date',

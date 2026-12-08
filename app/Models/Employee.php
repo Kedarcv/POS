@@ -37,6 +37,11 @@ class Employee extends Person
         'account_number',
         'account_name',
         'payment_method',
+        'national_id',
+        'next_of_kin_name',
+        'next_of_kin_phone',
+        'next_of_kin_relationship',
+        'next_of_kin_address',
     ];
 
     public function __construct()

@@ -111,7 +111,10 @@ $request = Services::request();
     <div class="wrapper">
         <div class="topbar">
             <div class="container">
-                <div class="navbar-left">
+                <div class="navbar-left" style="display:flex;align-items:center;gap:10px;">
+                    <a href="javascript:void(0);" id="topbar-back-btn" onclick="if (window.history.length > 1) { window.history.back(); } else { window.location.href = '<?= base_url('home') ?>'; }" title="Go Back" style="color:#fff;text-decoration:none;font-size:12px;font-weight:600;padding:2px 8px;border:1px solid rgba(255,255,255,0.35);border-radius:4px;display:inline-flex;align-items:center;gap:4px;">
+                        <span class="glyphicon glyphicon-arrow-left" style="font-size:11px;"></span> Back
+                    </a>
                     <div id="liveclock"><?= date($config['dateformat'] . ' ' . $config['timeformat']) ?></div>
                 </div>
 

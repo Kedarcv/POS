@@ -1106,4 +1106,100 @@ class Printjobs extends Secure_Controller
 
         return redirect()->to('/printjobs/processes')->with('message', lang('Printjobs.process_deleted'));
     }
+
+    /**
+     * POST /printjobs/quick_add_client — Quickly create an Individual or Corporate
+     * customer right from the Create Print Job screen and return JSON so the
+     * dropdown selects it immediately without losing form state.
+     */
+    public function quickAddClient()
+    {
+        $customerType = $this->request->getPost('customer_type') === 'corporate' ? 'corporate' : 'individual';
+        $companyName  = trim((string) $this->request->getPost('company_name'));
+        $firstName    = trim((string) $this->request->getPost('first_name'));
+        $lastName     = trim((string) $this->request->getPost('last_name'));
+        $phoneNumber  = trim((string) $this->request->getPost('phone_number'));
+        $email        = strtolower(trim((string) $this->request->getPost('email', FILTER_SANITIZE_EMAIL)));
+        $address1     = trim((string) $this->request->getPost('address_1'));
+        $taxId        = trim((string) $this->request->getPost('tax_id'));
+
+        if ($customerType === 'corporate') {
+            if ($companyName === '') {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Company name is required for corporate clients.',
+                ]);
+            }
+            if ($firstName === '') {
+                $firstName = $companyName;
+            }
+        } else {
+            if ($firstName === '') {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'First name is required for individual clients.',
+                ]);
+            }
+        }
+
+        $personData = [
+            'first_name'   => $firstName,
+            'last_name'    => $lastName,
+            'gender'       => null,
+            'email'        => $email,
+            'phone_number' => $phoneNumber,
+            'address_1'    => $address1,
+            'address_2'    => '',
+            'city'         => '',
+            'state'        => '',
+            'zip'          => '',
+            'country'      => '',
+            'comments'     => '',
+        ];
+
+        $employeeInfo = $this->employee->get_logged_in_employee_info();
+        $customerData = [
+            'consent'           => 1,
+            'customer_type'     => $customerType,
+            'account_number'    => null,
+            'tax_id'            => $taxId,
+            'company_name'      => $companyName !== '' ? $companyName : null,
+            'discount'          => 0.00,
+            'discount_type'     => PERCENT,
+            'package_id'        => null,
+            'taxable'           => 1,
+            'date'              => date('Y-m-d H:i:s'),
+            'employee_id'       => $employeeInfo ? (int) $employeeInfo->person_id : 1,
+            'sales_tax_code_id' => null,
+        ];
+
+        if (! $this->customer->save_customer($personData, $customerData, NEW_ENTRY)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Could not save client. Please check details and try again.',
+            ]);
+        }
+
+        $personId = (int) ($customerData['person_id'] ?? 0);
+        $contactName = trim($firstName . ' ' . $lastName);
+        if ($customerType === 'corporate' && $companyName !== '') {
+            $label = ($contactName !== '' && strcasecmp($contactName, $companyName) !== 0)
+                ? "{$companyName} ({$contactName})"
+                : $companyName;
+        } else {
+            $label = $contactName;
+        }
+
+        return $this->response->setJSON([
+            'success'  => true,
+            'message'  => 'Client added successfully.',
+            'customer' => [
+                'person_id'     => $personId,
+                'label'         => $label,
+                'phone_number'  => $phoneNumber,
+                'customer_type' => $customerType,
+            ],
+            'csrf_hash' => csrf_hash(),
+        ]);
+    }
 }

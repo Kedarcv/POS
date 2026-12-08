@@ -20,7 +20,7 @@ $type_labels = [
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;">
-                <a href="<?= base_url('printjobs') ?>" class="text-muted" style="text-decoration:none;"><i class="bi bi-arrow-left"></i></a>
+                <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
                 <i class="bi bi-currency-dollar"></i> <?= esc($title) ?>
             </h3>
             <button class="btn btn-success btn-sm" data-toggle="modal" data-target="#addPricingModal">

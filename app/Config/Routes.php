@@ -70,6 +70,7 @@ $routes->post('printjobs/upload_file/(:num)', 'Printjobs::postUploadFile/$1');
 $routes->get('printjobs/download_file/(:num)', 'Printjobs::getDownloadFile/$1');
 $routes->post('printjobs/delete_file/(:num)', 'Printjobs::postDeleteFile/$1');
 $routes->post('printjobs/estimate', 'Printjobs::estimate');
+$routes->post('printjobs/quick_add_client', 'Printjobs::quickAddClient');
 $routes->get('printjobs/sync', 'Printjobs::sync');
 
 // Process types (DTF / UV / Xerox / Eco-solvent) + per-channel ink rates

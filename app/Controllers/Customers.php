@@ -241,9 +241,17 @@ class Customers extends Persons
      */
     public function postSave(int $customer_id = NEW_ENTRY): ResponseInterface
     {
-        $first_name = $this->request->getPost('first_name');
-        $last_name = $this->request->getPost('last_name');
+        $customer_type = $this->request->getPost('customer_type') === 'corporate' ? 'corporate' : 'individual';
+        $company_name = trim((string) $this->request->getPost('company_name'));
+        $first_name = trim((string) $this->request->getPost('first_name'));
+        $last_name = trim((string) $this->request->getPost('last_name'));
         $email = strtolower($this->request->getPost('email', FILTER_SANITIZE_EMAIL));
+
+        // For corporate clients, allow omitting contact first/last name by defaulting to company name
+        if ($customer_type === 'corporate' && $first_name === '' && $company_name !== '') {
+            $first_name = $company_name;
+            $last_name = '';
+        }
 
         // Format first and last name properly
         $first_name = $this->nameize($first_name);
@@ -268,9 +276,10 @@ class Customers extends Persons
 
         $customer_data = [
             'consent'           => $this->request->getPost('consent') != null,
+            'customer_type'     => $customer_type,
             'account_number'    => $this->request->getPost('account_number') == '' ? null : $this->request->getPost('account_number'),
             'tax_id'            => $this->request->getPost('tax_id'),
-            'company_name'      => $this->request->getPost('company_name') == '' ? null : $this->request->getPost('company_name'),
+            'company_name'      => $company_name === '' ? null : $company_name,
             'discount'          => $this->request->getPost('discount') == '' ? 0.00 : parse_decimals($this->request->getPost('discount')),
             'discount_type'     => $this->request->getPost('discount_type') == null ? PERCENT : $this->request->getPost('discount_type', FILTER_SANITIZE_NUMBER_INT),
             'package_id'        => $this->request->getPost('package_id') == '' ? null : $this->request->getPost('package_id'),

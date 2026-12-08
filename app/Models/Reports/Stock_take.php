@@ -132,6 +132,28 @@ class Stock_take extends Report
     }
 
     /**
+     * Summary metrics for the stock take report (required by abstract Report class).
+     *
+     * @param array $inputs
+     * @return array
+     */
+    public function getSummaryData(array $inputs): array
+    {
+        $rows = $this->getData($inputs);
+        $totalItems = count($rows);
+        $totalQuantity = 0.0;
+
+        foreach ($rows as $row) {
+            $totalQuantity += (float) ($row['quantity'] ?? 0);
+        }
+
+        return [
+            'total_items'    => $totalItems,
+            'total_quantity' => $totalQuantity,
+        ];
+    }
+
+    /**
      * @return array<string, string>
      */
     public function getItemCountDropdownArray(): array

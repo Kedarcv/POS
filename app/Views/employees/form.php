@@ -32,6 +32,80 @@
         <div class="tab-pane fade in active" id="employee_basic_info">
             <fieldset>
                 <?= view('people/form_basic_info') ?>
+
+                <hr style="margin: 12px 0;">
+
+                <div class="form-group form-group-sm">
+                    <label class="control-label col-xs-3" for="national_id">ID Number</label>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'national_id',
+                            'id'          => 'national_id',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->national_id ?? '',
+                            'placeholder' => 'e.g. 63-123456A42',
+                        ]) ?>
+                    </div>
+                </div>
+
+                <legend style="border-bottom: 1px solid #eee; padding-bottom: 5px; margin: 15px 0 12px; font-size: 14px;">
+                    <span class="glyphicon glyphicon-heart"></span> Next of Kin Details
+                </legend>
+
+                <div class="form-group form-group-sm">
+                    <label class="control-label col-xs-3" for="next_of_kin_name">Next of Kin Name</label>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'next_of_kin_name',
+                            'id'          => 'next_of_kin_name',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->next_of_kin_name ?? '',
+                            'placeholder' => 'Full name',
+                        ]) ?>
+                    </div>
+                </div>
+
+                <div class="form-group form-group-sm">
+                    <label class="control-label col-xs-3" for="next_of_kin_relationship">Relationship</label>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'next_of_kin_relationship',
+                            'id'          => 'next_of_kin_relationship',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->next_of_kin_relationship ?? '',
+                            'placeholder' => 'e.g. Spouse, Parent, Sibling',
+                        ]) ?>
+                    </div>
+                </div>
+
+                <div class="form-group form-group-sm">
+                    <label class="control-label col-xs-3" for="next_of_kin_phone">Next of Kin Phone</label>
+                    <div class="col-xs-8">
+                        <div class="input-group">
+                            <span class="input-group-addon input-sm"><span class="glyphicon glyphicon-phone-alt"></span></span>
+                            <?= form_input([
+                                'name'        => 'next_of_kin_phone',
+                                'id'          => 'next_of_kin_phone',
+                                'class'       => 'form-control input-sm',
+                                'value'       => $person_info->next_of_kin_phone ?? '',
+                                'placeholder' => 'Phone number',
+                            ]) ?>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="form-group form-group-sm">
+                    <label class="control-label col-xs-3" for="next_of_kin_address">Next of Kin Address</label>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'next_of_kin_address',
+                            'id'          => 'next_of_kin_address',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->next_of_kin_address ?? '',
+                            'placeholder' => 'Physical address',
+                        ]) ?>
+                    </div>
+                </div>
             </fieldset>
         </div>
 

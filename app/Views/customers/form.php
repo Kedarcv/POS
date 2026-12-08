@@ -35,6 +35,47 @@
     <div class="tab-content">
         <div class="tab-pane fade in active" id="customer_basic_info">
             <fieldset>
+                <?php $customerType = ($person_info->customer_type ?? '') === 'corporate' ? 'corporate' : 'individual'; ?>
+                <div class="form-group form-group-sm">
+                    <label class="required control-label col-xs-3">Client Type</label>
+                    <div class="col-xs-8">
+                        <label class="radio-inline">
+                            <input type="radio" name="customer_type" id="customer_type_individual" value="individual" <?= $customerType === 'individual' ? 'checked' : '' ?>>
+                            Individual
+                        </label>
+                        <label class="radio-inline">
+                            <input type="radio" name="customer_type" id="customer_type_corporate" value="corporate" <?= $customerType === 'corporate' ? 'checked' : '' ?>>
+                            Corporate
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group form-group-sm" id="corporate_company_name_group">
+                    <?= form_label(lang('Customers.company_name'), 'customer_company_name', ['class' => 'control-label col-xs-3', 'id' => 'company_name_label']) ?>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'company_name',
+                            'id'          => 'customer_company_name',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->company_name,
+                            'placeholder' => 'Company / Organization name'
+                        ]) ?>
+                    </div>
+                </div>
+
+                <div class="form-group form-group-sm" id="corporate_tax_id_group">
+                    <?= form_label(lang('Customers.tax_id') . ' / TIN / VAT', 'tax_id', ['class' => 'control-label col-xs-3']) ?>
+                    <div class="col-xs-8">
+                        <?= form_input([
+                            'name'        => 'tax_id',
+                            'id'          => 'tax_id',
+                            'class'       => 'form-control input-sm',
+                            'value'       => $person_info->tax_id,
+                            'placeholder' => 'Tax ID / TIN / VAT number'
+                        ]) ?>
+                    </div>
+                </div>
+
                 <div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.consent'), 'consent', ['class' => 'required control-label col-xs-3']) ?>
                     <div class="col-xs-1">
@@ -84,18 +125,6 @@
                 </div>
 
                 <div class="form-group form-group-sm">
-                    <?= form_label(lang('Customers.company_name'), 'customer_company_name', ['class' => 'control-label col-xs-3']) ?>
-                    <div class="col-xs-8">
-                        <?= form_input([
-                            'name'  => 'company_name',
-                            'id'    => 'customer_company_name',
-                            'class' => 'form-control input-sm',
-                            'value' => $person_info->company_name
-                        ]) ?>
-                    </div>
-                </div>
-
-                <div class="form-group form-group-sm">
                     <?= form_label(lang('Customers.account_number'), 'account_number', ['class' => 'control-label col-xs-3']) ?>
                     <div class="col-xs-4">
                         <?= form_input([
@@ -103,18 +132,6 @@
                             'id'    => 'account_number',
                             'class' => 'form-control input-sm',
                             'value' => $person_info->account_number
-                        ]) ?>
-                    </div>
-                </div>
-
-                <div class="form-group form-group-sm">
-                    <?= form_label(lang('Customers.tax_id'), 'tax_id', ['class' => 'control-label col-xs-3']) ?>
-                    <div class="col-xs-4">
-                        <?= form_input([
-                            'name'  => 'tax_id',
-                            'id'    => 'tax_id',
-                            'class' => 'form-control input-sm',
-                            'value' => $person_info->tax_id
                         ]) ?>
                     </div>
                 </div>
@@ -469,6 +486,16 @@
             focus: fill_value
         });
 
+        function toggleCustomerTypeFields() {
+            var isCorporate = $('input[name="customer_type"]:checked').val() === 'corporate';
+            $('#company_name_label').toggleClass('required', isCorporate);
+            $('#first_name').closest('.form-group').find('label').toggleClass('required', !isCorporate);
+            $('#last_name').closest('.form-group').find('label').toggleClass('required', !isCorporate);
+        }
+
+        $('input[name="customer_type"]').on('change', toggleCustomerTypeFields);
+        toggleCustomerTypeFields();
+
         $('#customer_form').validate($.extend({
             submitHandler: function(form) {
                 $(form).ajaxSubmit({
@@ -483,8 +510,21 @@
             errorLabelContainer: '#error_message_box',
 
             rules: {
-                first_name: 'required',
-                last_name: 'required',
+                company_name: {
+                    required: function() {
+                        return $('input[name="customer_type"]:checked').val() === 'corporate';
+                    }
+                },
+                first_name: {
+                    required: function() {
+                        return $('input[name="customer_type"]:checked').val() !== 'corporate';
+                    }
+                },
+                last_name: {
+                    required: function() {
+                        return $('input[name="customer_type"]:checked').val() !== 'corporate';
+                    }
+                },
                 consent: 'required',
                 email: {
                     remote: {

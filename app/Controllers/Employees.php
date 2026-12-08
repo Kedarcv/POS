@@ -187,10 +187,15 @@ class Employees extends Persons
                 'pay_frequency'     => $this->request->getPost('pay_frequency', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'monthly',
                 'bank_name'         => $this->request->getPost('bank_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 'bank_branch'       => $this->request->getPost('bank_branch', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'account_number'    => $this->request->getPost('account_number', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'account_name'      => $this->request->getPost('account_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'payment_method'    => $this->request->getPost('payment_method', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'bank_transfer',
-                'role_id'           => $this->request->getPost('role_id') ?: null,
+                'account_number'           => $this->request->getPost('account_number', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                'account_name'             => $this->request->getPost('account_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                'payment_method'           => $this->request->getPost('payment_method', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'bank_transfer',
+                'national_id'              => $this->request->getPost('national_id', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_name'         => $this->request->getPost('next_of_kin_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_phone'        => $this->request->getPost('next_of_kin_phone', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_relationship' => $this->request->getPost('next_of_kin_relationship', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_address'      => $this->request->getPost('next_of_kin_address', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'role_id'                  => $this->request->getPost('role_id') ?: null,
             ];
         } else { // Password not changed
             $exploded      = explode(':', $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
@@ -212,10 +217,15 @@ class Employees extends Persons
                 'pay_frequency'     => $this->request->getPost('pay_frequency', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'monthly',
                 'bank_name'         => $this->request->getPost('bank_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 'bank_branch'       => $this->request->getPost('bank_branch', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'account_number'    => $this->request->getPost('account_number', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'account_name'      => $this->request->getPost('account_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                'payment_method'    => $this->request->getPost('payment_method', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'bank_transfer',
-                'role_id'           => $this->request->getPost('role_id') ?: null,
+                'account_number'           => $this->request->getPost('account_number', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                'account_name'             => $this->request->getPost('account_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                'payment_method'           => $this->request->getPost('payment_method', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: 'bank_transfer',
+                'national_id'              => $this->request->getPost('national_id', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_name'         => $this->request->getPost('next_of_kin_name', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_phone'        => $this->request->getPost('next_of_kin_phone', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_relationship' => $this->request->getPost('next_of_kin_relationship', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'next_of_kin_address'      => $this->request->getPost('next_of_kin_address', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
+                'role_id'                  => $this->request->getPost('role_id') ?: null,
             ];
         }
 
