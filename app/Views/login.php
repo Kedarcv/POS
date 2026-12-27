@@ -112,7 +112,7 @@ $request = Services::request();
                     <?php elseif ('input_groups' == ($config['login_form'])): ?>
                         <div class="input-group mt-3">
                             <span class="input-group-text" id="input-username">
-                                <svg class="bi bi-person-fill" fill="currentColor" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+                                <svg class="glyphicon glyphicon-user" fill="currentColor" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
                                     <title><?= lang('Common.icon') . '&nbsp;' . lang('Login.username') ?></title>
                                     <path d="M3 14s-1 0-1-1 1-4 6-4 6 3 6 4-1 1-1 1zm5-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6" />
                                 </svg>
@@ -121,7 +121,7 @@ $request = Services::request();
                         </div>
                         <div class="input-group mb-3">
                             <span class="input-group-text" id="input-password">
-                                <svg class="bi bi-key-fill" fill="currentColor" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+                                <svg class="glyphicon glyphicon-lock" fill="currentColor" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
                                     <title><?= lang('Common.icon') . '&nbsp;' . lang('Login.password') ?></title>
                                     <path d="M3.5 11.5a3.5 3.5 0 1 1 3.163-5H14L15.5 8 14 9.5l-1-1-1 1-1-1-1 1-1-1-1 1H6.663a3.5 3.5 0 0 1-3.163 2M2.5 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2" />
                                 </svg>

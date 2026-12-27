@@ -20,9 +20,10 @@ $status_config = [
     'qc'          => ['label' => 'QC',          'color' => '#06b6d4'],
     'ready'       => ['label' => 'Ready',       'color' => '#22c55e'],
     'collected'   => ['label' => 'Collected',   'color' => '#64748b'],
+    'cancelled'   => ['label' => 'Cancelled',   'color' => '#b42318'],
 ];
 
-$all_statuses = array_keys($status_config);
+$all_statuses = array_diff(array_keys($status_config), ['cancelled']);
 $current_index = array_search($job->status, $all_statuses);
 $is_terminal = in_array($job->status, ['collected', 'cancelled']);
 ?>
@@ -34,6 +35,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         <h3 style="margin-top:0;">
             <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
             <?= esc($title) ?>
+            <?php if ($job->priority === 'urgent'): ?><span class="label label-danger" style="font-size:0.5em;vertical-align:middle;">Urgent</span><?php endif; ?>
             <span class="label" style="background: <?= $status_config[$job->status]['color'] ?? '#999' ?>; font-size: 0.5em; vertical-align: middle;">
                 <?= $status_config[$job->status]['label'] ?? $job->status ?>
             </span>
@@ -41,6 +43,13 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
     </div>
 </div>
 
+<?= view('partial/flash') ?>
+<?php if ($job->status === 'pending' && $job->accepted_at === null): ?>
+    <div class="alert alert-warning" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>Nobody has accepted this job yet<?= $sender ? '. Sent by ' . esc($sender->first_name . ' ' . $sender->last_name) : '' ?>.</span>
+        <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
+    </div>
+<?php endif; ?>
 <!-- Status Pipeline -->
 <div class="row" style="margin-bottom: 15px;">
     <div class="col-xs-12">
@@ -53,9 +62,9 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 $fg         = $is_current ? '#fff' : ($is_past ? '#333' : '#aaa');
                 ?>
                 <button type="button"
-                    class="btn btn-xs status-btn <?= $is_current ? 'active' : '' ?>"
-                    data-status="<?= $st ?>"
-                    <?= $is_terminal && ! $is_current ? 'disabled' : '' ?>
+                    class="btn btn-xs move-job <?= $is_current ? 'active' : '' ?>"
+                    data-id="<?= (int) $job->id ?>" data-from="<?= $job->status ?>" data-next="<?= $st ?>" data-ask="Move to <?= $status_config[$st]['label'] ?>"
+                    <?= $is_terminal || $is_current ? 'disabled' : '' ?>
                     style="background:<?= $bg ?>; color:<?= $fg ?>; border:1px solid #ccc; flex:1; min-width:80px; font-size:0.75em;">
                     <?= $status_config[$st]['label'] ?>
                 </button>
@@ -77,7 +86,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 <strong>Specifications</strong>
                 <div class="pull-right">
                     <a href="<?= base_url('printjobs/edit/' . $job->id) ?>" class="btn btn-xs btn-default">
-                        <i class="bi bi-pencil"></i> <?= lang('Common.edit') ?>
+                        <i class="glyphicon glyphicon-pencil"></i> <?= lang('Common.edit') ?>
                     </a>
                 </div>
                 <div class="clearfix"></div>
@@ -104,11 +113,11 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                     </tr>
                     <tr>
                         <th>Design File</th>
-                        <td><?= $job->design_file_url ? '<a href="' . esc($job->design_file_url) . '" target="_blank"><i class="bi bi-file-earmark"></i> View</a>' : '-' ?></td>
+                        <td><?= $job->design_file_url ? '<a href="' . esc($job->design_file_url) . '" target="_blank"><i class="glyphicon glyphicon-file"></i> View</a>' : '-' ?></td>
                         <th>Proof</th>
                         <td>
                             <?php if ($job->proof_url): ?>
-                                <a href="<?= esc($job->proof_url) ?>" target="_blank"><i class="bi bi-file-earmark"></i> View</a>
+                                <a href="<?= esc($job->proof_url) ?>" target="_blank"><i class="glyphicon glyphicon-file"></i> View</a>
                                 <?php if ($job->proof_approved): ?>
                                     <span class="label label-success">Approved</span>
                                 <?php endif; ?>
@@ -124,7 +133,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         <!-- Process & Ink Estimate -->
         <?php if (! empty($process)): ?>
         <div class="panel panel-info">
-            <div class="panel-heading"><strong><i class="bi bi-droplet-half"></i> <?= esc($process->name) ?> — ink &amp; price estimate</strong>
+            <div class="panel-heading"><strong><i class="glyphicon glyphicon-tint"></i> <?= esc($process->name) ?> — ink &amp; price estimate</strong>
                 <?php if (! empty($job->ink_posted)): ?>
                     <span class="label label-success pull-right">ink drawn from stock</span>
                 <?php else: ?>
@@ -237,9 +246,9 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                                 <a href="<?= base_url('printjobs/download_file/' . $file->id) ?>" class="btn btn-xs btn-default" title="Download">
                                     <i class="glyphicon glyphicon-download-alt"></i>
                                 </a>
-                                <button class="btn btn-xs btn-danger delete-attachment" data-id="<?= $file->id ?>" title="Remove">
-                                    <i class="glyphicon glyphicon-trash"></i>
-                                </button>
+                                <?= form_open('printjobs/delete_file/' . $file->id, ['style' => 'display:inline;', 'onsubmit' => "return confirm('Remove this file?');"]) ?>
+                                    <button type="submit" class="btn btn-xs btn-danger" title="Remove"><i class="glyphicon glyphicon-trash"></i></button>
+                                <?= form_close() ?>
                             </div>
                         <?php endforeach; ?>
                     </div>
@@ -310,7 +319,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                     <label class="checkbox-inline" style="margin-left:8px;" title="Log even if it takes stock below zero">
                         <input type="checkbox" name="allow_negative" value="1"> allow negative
                     </label>
-                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i> Add</button>
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="glyphicon glyphicon-plus"></i> Add</button>
                     <p class="help-block" style="margin-top:6px;">Materials linked to a stock item are drawn from the main location and booked as a Print&nbsp;Dept expense.</p>
                 <?= form_close() ?>
             </div>
@@ -345,7 +354,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-check"></i></button>
+                    <button type="submit" class="btn btn-sm btn-primary"><i class="glyphicon glyphicon-ok"></i></button>
                 <?= form_close() ?>
             </div>
         </div>
@@ -382,59 +391,39 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 <tr><th>Completed</th><td><?= date('d M Y H:i', strtotime($job->completed_at)) ?></td></tr>
                 <?php endif; ?>
                 <tr><th>Source</th><td><?= esc($job->source ?: 'pos') ?></td></tr>
+                <tr><th>Sent by</th><td><?= $sender ? esc($sender->first_name . ' ' . $sender->last_name) : '-' ?></td></tr>
+                <tr><th>Accepted</th><td><?= $job->accepted_at ? date('d M Y H:i', strtotime($job->accepted_at)) : 'Not yet' ?></td></tr>
+                <?php if ($job->deadline): ?>
+                <tr><th>Needed by</th><td><strong><?= date('d M Y H:i', strtotime($job->deadline)) ?></strong></td></tr>
+                <?php endif; ?>
+                <?php if ($job->sale_id): ?>
+                <tr><th>Sale</th><td><a href="<?= base_url('sales/receipt/' . $job->sale_id) ?>">POS <?= (int) $job->sale_id ?></a></td></tr>
+                <?php endif; ?>
                 <?php if ($job->ticket_ref): ?>
                 <tr><th>Ticket Ref</th><td><?= esc($job->ticket_ref) ?></td></tr>
                 <?php endif; ?>
             </table>
         </div>
 
+        <div class="panel panel-default">
+            <div class="panel-heading"><strong>Job history</strong></div>
+            <?= view('printjobs/timeline', ['events' => $events, 'with_job' => false]) ?>
+        </div>
+
         <!-- Actions -->
         <div class="text-center" style="margin-top:10px;">
+            <?php if (! $is_terminal): ?>
+                <button type="button" class="btn btn-xs btn-default move-job" data-id="<?= (int) $job->id ?>" data-from="<?= $job->status ?>" data-next="cancelled" data-ask="Cancel this job: why?">Cancel job</button>
+            <?php endif; ?>
             <?= form_open('printjobs/delete/' . $job->id, 'style="display:inline;" onsubmit="return confirm(\'Delete this print job?\');"') ?>
                 <button type="submit" class="btn btn-xs btn-danger">
-                    <i class="bi bi-trash"></i> <?= lang('Common.delete') ?>
+                    <i class="glyphicon glyphicon-trash"></i> <?= lang('Common.delete') ?>
                 </button>
             <?= form_close() ?>
         </div>
     </div>
 </div>
 
-<script type="text/javascript">
-$(document).ready(function() {
-    // Status pipeline click handlers
-    $('.status-btn:not([disabled])').on('click', function() {
-        var newStatus = $(this).data('status');
-        $.ajax({
-            url: '<?= base_url('printjobs/update_status/' . $job->id) ?>',
-            type: 'POST',
-            data: {
-                status: newStatus,
-                '<?= csrf_token() ?>': '<?= csrf_hash() ?>'
-            },
-            success: function(response) {
-                if (response.success) {
-                    location.reload();
-                } else {
-                    alert(response.message || 'Error updating status');
-                }
-            }
-        });
-    });
-
-    $('.delete-attachment').on('click', function() {
-        if (! confirm('Remove this attachment?')) return;
-        var id = $(this).data('id');
-        $.post('<?= base_url('printjobs/delete_file') ?>/' + id, {
-            '<?= csrf_token() ?>': '<?= csrf_hash() ?>'
-        }, function(response) {
-            if (response.success) {
-                location.reload();
-            } else {
-                alert(response.message || 'Could not remove file.');
-            }
-        }, 'json');
-    });
-});
-</script>
+<?= view('printjobs/actions') ?>
 
 <?= view('partial/footer') ?>

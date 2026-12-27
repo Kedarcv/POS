@@ -48,8 +48,8 @@ class Sms_lib
         // Normalise phone: strip +, spaces, dashes
         $phone = preg_replace('/[^0-9]/', '', $phone);
 
-        // Ensure leading country code (default to 263 = Zimbabwe if local)
-        if (strlen($phone) <= 9) {
+        // Local numbers (0771234567 or 771234567) need the 263 country code
+        if (str_starts_with($phone, '0') || strlen($phone) <= 9) {
             $phone = '263' . ltrim($phone, '0');
         }
 

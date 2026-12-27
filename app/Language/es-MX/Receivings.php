@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Agregar Articulo a Recepción falló.",
     "unsuccessfully_updated"       => "Actualización de Recepción falló.",
     "update"                       => "Actualizar",
+    'transfer_insufficient_stock' => '',
 ];

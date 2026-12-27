@@ -159,16 +159,7 @@ class Receiving extends Model
             }
 
             // Update stock quantity
-            $item_quantity_value = $item_quantity->get_item_quantity($item_data['item_id'], $item_data['item_location']);
-            $item_quantity->save_value(
-                [
-                    'quantity'    => $item_quantity_value->quantity + $items_received,
-                    'item_id'     => $item_data['item_id'],
-                    'location_id' => $item_data['item_location']
-                ],
-                $item_data['item_id'],
-                $item_data['item_location']
-            );
+            $item_quantity->change_quantity($item_data['item_id'], $item_data['item_location'], $items_received);
 
             $recv_remarks = 'RECV ' . $receiving_id;
             $inv_data = [
@@ -228,6 +219,10 @@ class Receiving extends Model
             $item_quantity = model(Item_quantity::class);
 
             foreach ($items as $item) {
+                // Mirror save_value(): a receiving quantity of 0 means "one for one"
+                $pack_size         = (float) $item['receiving_quantity'] !== 0.0 ? $item['receiving_quantity'] : 1;
+                $quantity_reversed = -$item['quantity_purchased'] * $pack_size;
+
                 // Create query to update inventory tracking
                 $inv_data = [
                     'trans_date'      => date('Y-m-d H:i:s'),
@@ -235,13 +230,13 @@ class Receiving extends Model
                     'trans_user'      => $employee_id,
                     'trans_comment'   => 'Deleting receiving ' . $receiving_id,
                     'trans_location'  => $item['item_location'],
-                    'trans_inventory' => $item['quantity_purchased'] * (-$item['receiving_quantity'])
+                    'trans_inventory' => $quantity_reversed
                 ];
                 // Update inventory
                 $inventory->insert($inv_data, false);
 
                 // Update quantities
-                $item_quantity->change_quantity($item['item_id'], $item['item_location'], $item['quantity_purchased'] * (-$item['receiving_quantity']));
+                $item_quantity->change_quantity($item['item_id'], $item['item_location'], $quantity_reversed);
             }
         }
 

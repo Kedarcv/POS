@@ -12,7 +12,7 @@
     <div class="col-xs-12">
         <h3 style="margin:0;">
             <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
-            <i class="bi bi-gear"></i> <?= esc($title) ?>
+            <i class="glyphicon glyphicon-cog"></i> <?= esc($title) ?>
         </h3>
     </div>
 </div>

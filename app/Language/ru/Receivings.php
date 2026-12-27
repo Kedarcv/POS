@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Невозможно добавить товар в закупку.",
     "unsuccessfully_updated"       => "Ошибка при обновлении закупки.",
     "update"                       => "Обновить",
+    'transfer_insufficient_stock' => '',
 ];

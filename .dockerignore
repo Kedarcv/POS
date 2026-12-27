@@ -54,3 +54,8 @@ gulpfile.js
 .github/
 .github/workflows/
 build/
+
+# Local worktrees and secrets
+.env
+.claude/
+hq.env

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "",
     "unsuccessfully_updated"       => "",
     "update"                       => "",
+    'transfer_insufficient_stock' => '',
 ];

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Dodavanje stavke u prijem nije uspelo.",
     "unsuccessfully_updated"       => "Ažuriranje ulaza nije uspjelo.",
     "update"                       => "Ažuriraj",
+    'transfer_insufficient_stock' => '',
 ];

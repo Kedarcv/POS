@@ -64,13 +64,20 @@ class Printmaterial extends Model
 
     public function deductStock(int $materialId, float $quantity): bool
     {
-        $material = $this->find($materialId);
-        if (! $material) {
-            return false;
-        }
-        $newStock = max(0, $material->current_stock - $quantity);
+        return $this->changeStock($materialId, -$quantity);
+    }
 
-        return $this->update($materialId, ['current_stock' => $newStock]);
+    /**
+     * Add to (or, when negative, take from) a material's own stock counter.
+     * It may go below zero: that shows the count is wrong, and keeps a later
+     * reversal exact.
+     */
+    public function changeStock(int $materialId, float $change): bool
+    {
+        return (bool) $this->db->query(
+            'UPDATE ' . $this->db->prefixTable($this->table) . ' SET current_stock = current_stock + ?, updated_at = ? WHERE id = ?',
+            [$change, date('Y-m-d H:i:s'), $materialId],
+        );
     }
 
     /**
@@ -86,14 +93,17 @@ class Printmaterial extends Model
             return false;
         }
 
-        $update = ['current_stock' => $material->current_stock + $quantityReceived];
+        $update = [];
         if ($unitCost !== null) {
             $update['unit_cost'] = $unitCost;
         }
         if (! empty($supplier)) {
             $update['supplier'] = $supplier;
         }
+        if ($update !== []) {
+            $this->update($materialId, $update);
+        }
 
-        return $this->update($materialId, $update);
+        return $this->changeStock($materialId, $quantityReceived);
     }
 }

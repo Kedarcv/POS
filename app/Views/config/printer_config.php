@@ -12,7 +12,7 @@
 
             <div class="row" style="margin-bottom: 10px;">
                 <div class="col-xs-12">
-                    <a href="<?= base_url('config') ?>" class="btn btn-default btn-sm"><i class="bi bi-arrow-left"></i> Back to Config</a>
+                    <a href="<?= base_url('config') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-arrow-left"></i> Back to Config</a>
                 </div>
             </div>
 

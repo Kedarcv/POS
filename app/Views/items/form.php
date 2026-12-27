@@ -309,6 +309,7 @@
                         'onClick' => 'this.select();',
                         'value'   => isset($item_info->item_id) ? to_quantity_decimals($location_detail['quantity']) : to_quantity_decimals(0)
                     ]) ?>
+                    <?= form_input(['type' => 'hidden', 'name' => "original_quantity_$key", 'value' => isset($item_info->item_id) ? to_quantity_decimals($location_detail['quantity']) : to_quantity_decimals(0)]) ?>
                 </div>
             </div>
         <?php } ?>

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Artikel toevoegen aan levering mislukt.",
     "unsuccessfully_updated"       => "Levering niet bijgewerkt.",
     "update"                       => "Bijwerken",
+    'transfer_insufficient_stock' => '',
 ];

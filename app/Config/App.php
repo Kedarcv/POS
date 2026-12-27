@@ -298,7 +298,8 @@ class App extends BaseConfig
 
         $this->https_on = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] == 'on') || (isset($_ENV['FORCE_HTTPS']) && $_ENV['FORCE_HTTPS'] == 'true');
 
-        if (is_cli()) {
+        // Commands have no Host header; the tests that supply one check the web behaviour.
+        if (is_cli() && ! isset($_SERVER['HTTP_HOST'])) {
             $this->baseURL = $this->getEnvString('app.baseURL') ?? 'http://127.0.0.1:8080/';
             return;
         }

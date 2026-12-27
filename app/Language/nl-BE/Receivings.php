@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Onmogelijk om product aan order toe te voegen.",
     "unsuccessfully_updated"       => "Order kon niet bijgewerkt worden.",
     "update"                       => "Bewerk",
+    'transfer_insufficient_stock' => '',
 ];

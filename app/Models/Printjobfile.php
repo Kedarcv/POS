@@ -16,7 +16,7 @@ class Printjobfile extends Model
     protected $useAutoIncrement = true;
     protected $returnType       = 'object';
     protected $useSoftDeletes   = false;
-    protected $allowedFields    = ['print_job_id', 'file_name', 'file_path', 'file_type', 'file_size'];
+    protected $allowedFields    = ['print_job_id', 'file_name', 'file_path', 'file_type', 'file_size', 'created_at'];
     protected $useTimestamps    = false; // created_at set explicitly below (no updated_at column on this table)
 
     public function getForJob(int $printJobId): array

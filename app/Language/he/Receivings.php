@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "הוספת פריט להחזרה נכשל.",
     "unsuccessfully_updated"       => "עדכון החזרה נכשל.",
     "update"                       => "עדכן",
+    'transfer_insufficient_stock' => '',
 ];

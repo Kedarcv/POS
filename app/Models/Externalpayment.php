@@ -22,6 +22,7 @@ class Externalpayment extends Model
     ];
     protected $useTimestamps    = true;
     protected $createdField     = 'created_at';
+    protected $updatedField     = '';
 
     protected $validationRules = [
         'gateway'   => 'required|in_list[pesepay,ecocash,paynow,bank,cash]',
@@ -55,6 +56,30 @@ class Externalpayment extends Model
             ->orderBy('created_at', 'DESC')
             ->limit($limit)
             ->findAll();
+    }
+
+    /**
+     * Payments the gateway confirmed but no sale has used, e.g. because the
+     * page was closed before the sale was finished.
+     */
+    public function getUnclaimed(string $gateway, int $hours = 24): array
+    {
+        return $this->where(['gateway' => $gateway, 'status' => 'completed', 'sale_id' => null, 'print_job_id' => null])
+            ->where('created_at >=', date('Y-m-d H:i:s', time() - $hours * 3600))
+            ->orderBy('id', 'DESC')
+            ->findAll(20);
+    }
+
+    /**
+     * Use a payment for a sale. Only succeeds once per payment.
+     */
+    public function claimForSale(string $reference, int $saleId): bool
+    {
+        $this->db->table($this->table)
+            ->where(['reference' => $reference, 'sale_id' => null])
+            ->update(['sale_id' => $saleId]);
+
+        return $this->db->affectedRows() > 0;
     }
 
     /**

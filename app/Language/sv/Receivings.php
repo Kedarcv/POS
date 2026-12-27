@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Artikel tillägg i Mottagning misslyckades.",
     "unsuccessfully_updated"       => "Mottagning uppdateringen misslyckades.",
     "update"                       => "Uppdatera",
+    'transfer_insufficient_stock' => '',
 ];

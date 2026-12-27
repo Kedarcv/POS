@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Ajout de l'article à la réception échoué.",
     "unsuccessfully_updated"       => "Mise à jour de la réception échouée.",
     "update"                       => "Mise à jour",
+    'transfer_insufficient_stock' => '',
 ];

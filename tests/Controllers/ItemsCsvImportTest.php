@@ -11,17 +11,19 @@ use App\Models\Item_taxes;
 use App\Models\Attribute;
 use App\Models\Stock_location;
 use App\Models\Supplier;
-use Config\Database;
+
+require_once __DIR__ . '/SignsInTrait.php';
 
 class ItemsCsvImportTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
+    use SignsInTrait;
 
     protected $migrate = true;
     protected $migrateOnce = true;
     protected $seed = '';
     protected $seedOnce = true;
-    protected $refresh = true;
+    protected $refresh = false;
     protected $namespace = null;
 
     protected $item;
@@ -32,16 +34,10 @@ class ItemsCsvImportTest extends CIUnitTestCase
     protected $stock_location;
     protected $supplier;
 
-    public static function setUpBeforeClass(): void
-    {
-        $seeder = Database::seeder('tests');
-        $seeder->call('TestDatabaseBootstrapSeeder');
-    }
-
-
     protected function setUp(): void
     {
         parent::setUp();
+        $this->beginIsolation();
 
         helper('importfile');
         helper('attribute');
@@ -57,6 +53,7 @@ class ItemsCsvImportTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        $this->endIsolation();
         parent::tearDown();
     }
 

@@ -44,14 +44,6 @@ $type_labels = [
 
 <?= view('partial/header') ?>
 
-<div class="row" style="margin-bottom: 10px;">
-    <div class="col-xs-12">
-        <a href="<?= base_url('dashboard') ?>" class="btn btn-default btn-sm">
-            <i class="glyphicon glyphicon-arrow-left"></i> <?= lang('Dashboard.title') ?>
-        </a>
-    </div>
-</div>
-
 <style>
     .kanban-board { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 15px; min-height: 400px; }
     .kanban-column { min-width: 220px; max-width: 250px; flex: 1; background: #f8f9fa; border-radius: 6px; border: 1px solid #dee2e6; }
@@ -83,6 +75,9 @@ $type_labels = [
                 <a href="<?= base_url('printjobs/myjobs') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-user"></i> My Jobs
                 </a>
+                <a href="<?= base_url('printjobs/history') ?>" class="btn btn-default btn-sm">
+                    <i class="glyphicon glyphicon-list-alt"></i> History
+                </a>
                 <a href="<?= base_url('printjobs/materials') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-folder-open"></i> <?= lang('Printjobs.materials') ?>
                 </a>
@@ -109,6 +104,9 @@ $type_labels = [
     </div>
 </div>
 
+<?= view('printjobs/incoming') ?>
+
+<?= view('partial/flash') ?>
 <!-- Search Bar -->
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
@@ -161,25 +159,26 @@ $type_labels = [
                         <?php
                         $is_whatsapp = ($job->source ?? 'pos') === 'whatsapp';
                         $is_overdue  = ($job->deadline && strtotime($job->deadline) < time() && $st !== 'collected' && $st !== 'ready');
-                        $card_class  = $is_whatsapp ? 'whatsapp' : ($is_overdue ? 'overdue' : '');
+                        $card_class  = $is_overdue || $job->priority === 'urgent' ? 'overdue' : ($is_whatsapp ? 'whatsapp' : '');
                         $client_name = '';
                         if (! empty($job->customer_id)) {
                             foreach ($customers as $c) {
-                                if ($c->person_id === $job->customer_id) {
+                                if ((int) $c->person_id === (int) $job->customer_id) {
                                     $client_name = $c->first_name . ' ' . mb_substr($c->last_name, 0, 1) . '.';
                                     break;
                                 }
                             }
                         }
                         ?>
-                        <div class="kanban-card <?= $card_class ?>" data-search="<?= esc(strtolower($job->job_number . ' ' . $client_name . ' ' . ($job->notes ?? '') . ' ' . ($job->material ?? ''))) ?>">
+                        <div class="kanban-card <?= $card_class ?>" data-href="<?= base_url('printjobs/view/' . $job->id) ?>" data-search="<?= esc(strtolower($job->job_number . ' ' . $client_name . ' ' . ($job->notes ?? '') . ' ' . ($job->material ?? ''))) ?>">
                             <div class="job-type">
                                 <?= $type_labels[$job->job_type] ?? $job->job_type ?>
                                 <?php if ($is_whatsapp): ?>
                                     <span style="color: #25d366;" title="From WhatsApp"><i class="glyphicon glyphicon-comment"></i></span>
                                 <?php endif; ?>
                             </div>
-                            <div class="job-meta"><?= esc($job->job_number) ?> &middot; Qty: <?= $job->quantity ?></div>
+                            <div class="job-meta"><a href="<?= base_url('printjobs/view/' . $job->id) ?>"><?= esc($job->job_number) ?></a> &middot; Qty: <?= (int) $job->quantity ?>
+                                <?php if ($job->priority === 'urgent'): ?><span class="label label-danger">Urgent</span><?php endif; ?></div>
                             <?php if ($client_name): ?>
                                 <div class="job-client"><i class="glyphicon glyphicon-user"></i> <?= esc($client_name) ?></div>
                             <?php endif; ?>
@@ -205,9 +204,13 @@ $type_labels = [
                             <?php endif; ?>
                             <?php if (isset($next_status[$st])): ?>
                                 <div class="advance-btn">
-                                    <button class="btn btn-xs btn-block btn-advance-status" data-id="<?= $job->id ?>" data-next="<?= $next_status[$st] ?>" style="background: <?= $cfg['color'] ?>; color: #fff; border: none;">
-                                        <i class="glyphicon glyphicon-arrow-right"></i> <?= lang('Printjobs.advance_status') ?> → <?= lang('Printjobs.' . $next_status[$st]) ?>
-                                    </button>
+                                    <?php if ($st === 'pending' && $job->accepted_at === null): ?>
+                                        <button type="button" class="btn btn-xs btn-block btn-success accept-job" data-id="<?= (int) $job->id ?>"><i class="glyphicon glyphicon-ok"></i> Accept job</button>
+                                    <?php else: ?>
+                                        <button type="button" class="btn btn-xs btn-block btn-default move-job" data-id="<?= (int) $job->id ?>" data-from="<?= $st ?>" data-next="<?= $next_status[$st] ?>">
+                                            <i class="glyphicon glyphicon-arrow-right"></i> <?= lang('Printjobs.' . $next_status[$st]) ?>
+                                        </button>
+                                    <?php endif; ?>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -233,41 +236,13 @@ $(document).ready(function() {
         }
     });
 
-    // Advance status buttons
-    $('.btn-advance-status').click(function(e) {
-        e.stopPropagation();
-        var btn = $(this);
-        var jobId = btn.data('id');
-        var nextStatus = btn.data('next');
-
-        btn.prop('disabled', true).text('Updating...');
-
-        $.post('<?= base_url('printjobs/update_status') ?>/' + jobId, {
-            status: nextStatus
-        }, function(response) {
-            if (response.success) {
-                location.reload();
-            } else {
-                alert('Failed: ' + (response.message || 'Unknown error'));
-                btn.prop('disabled', false).text('Advance →');
-            }
-        }).fail(function() {
-            alert('Network error');
-            btn.prop('disabled', false).text('Advance →');
-        });
-    });
-
-    // Card click to view details
     $('.kanban-card').click(function(e) {
-        if (!$(e.target).hasClass('btn-advance-status') && !$(e.target).hasClass('btn')) {
-            var jobId = $(this).find('.btn-advance-status').data('id') ||
-                        $(this).attr('onclick')?.match(/\/(\d+)/)?.[1];
-            if (jobId) {
-                window.location = '<?= base_url('printjobs/view/') ?>' + jobId;
-            }
+        if (!$(e.target).closest('a, button').length) {
+            window.location = $(this).data('href');
         }
     });
 });
 </script>
 
+<?= view('printjobs/actions') ?>
 <?= view('partial/footer') ?>

@@ -37,14 +37,14 @@ $request = Services::request();
         <link rel="stylesheet" href="resources/css/chartist-plugin-tooltip-2e0ec92e60.css">
         <link rel="stylesheet" href="resources/css/bootstrap-tagsinput-5a6d46a06c.css">
         <link rel="stylesheet" href="resources/css/bootstrap-toggle-e12db6c1f3.css">
-        <link rel="stylesheet" href="resources/css/bootstrap-292fc0ad3b.autocomplete.css">
-        <link rel="stylesheet" href="resources/css/invoice-1eae5e39b9.css">
-        <link rel="stylesheet" href="resources/css/ospos_print-2ba645b044.css">
-        <link rel="stylesheet" href="resources/css/ospos-9ead7561a7.css">
-        <link rel="stylesheet" href="resources/css/popupbox-7b616030b0.css">
-        <link rel="stylesheet" href="resources/css/receipt-f58a1ae61b.css">
-        <link rel="stylesheet" href="resources/css/register-32d6791f29.css">
-        <link rel="stylesheet" href="resources/css/reports-407b727797.css">
+        <link rel="stylesheet" href="resources/css/bootstrap-4875cf7b0d.autocomplete.css">
+        <link rel="stylesheet" href="resources/css/invoice-a99a4dfac3.css">
+        <link rel="stylesheet" href="resources/css/ospos_print-bf10c1438b.css">
+        <link rel="stylesheet" href="resources/css/ospos-d0b91fdf8f.css">
+        <link rel="stylesheet" href="resources/css/popupbox-57d45cb822.css">
+        <link rel="stylesheet" href="resources/css/receipt-732a87b671.css">
+        <link rel="stylesheet" href="resources/css/register-e88ac141ce.css">
+        <link rel="stylesheet" href="resources/css/reports-ace7faf688.css">
         <!-- endinject -->
         <!-- inject:debug:js -->
         <script src="resources/js/jquery-12e87d2f3a.js"></script>
@@ -78,9 +78,9 @@ $request = Services::request();
         <script src="resources/js/bootstrap-tagsinput-855a7c7670.js"></script>
         <script src="resources/js/bootstrap-toggle-1c7a19a049.js"></script>
         <script src="resources/js/clipboard-908af414ab.js"></script>
-        <script src="resources/js/imgpreview-62e42c15a0.full.jquery.js"></script>
-        <script src="resources/js/manage_tables-7a86e208b7.js"></script>
-        <script src="resources/js/nominatim-599d9d6f9c.autocomplete.js"></script>
+        <script src="resources/js/imgpreview-1db063409f.full.jquery.js"></script>
+        <script src="resources/js/manage_tables-e5dae00ba1.js"></script>
+        <script src="resources/js/nominatim-89be77a11a.autocomplete.js"></script>
         <!-- endinject -->
     <?php else : ?>
         <!--inject:prod:css -->
@@ -157,7 +157,7 @@ $request = Services::request();
                 <div id="job-popup-meta" style="font-size:12px;color:#666;margin-bottom:16px;"></div>
                 <div style="display:flex;gap:8px;justify-content:flex-end;">
                     <button type="button" id="job-popup-assign-btn" class="btn btn-primary btn-sm" onclick="handleJobPopupAssign()">
-                        <i class="glyphicon glyphicon-user"></i> Assign & Start
+                        <i class="glyphicon glyphicon-ok"></i> Accept job
                     </button>
                     <button type="button" id="job-popup-view-btn" class="btn btn-success btn-sm" onclick="handleJobPopupView()">
                         <i class="glyphicon glyphicon-eye-open"></i> View Job
@@ -207,10 +207,16 @@ $request = Services::request();
         var empty = document.getElementById('notification-empty');
         var markAllBtn = document.getElementById('mark-all-read');
         var isOpen = false;
-        var lastTime = new Date().toISOString();
-        var seenNotifIds = {};
+        var base = <?= json_encode(rtrim(base_url(), '/'), JSON_HEX_TAG) ?>;
+        // The newest notification this person was already alerted about.
+        // Kept between pages so nothing is announced twice or missed.
+        var seenKey = 'notif_seen_<?= (int) $user_info->person_id ?>';
         var popupQueue = [];
         var popupShowing = false;
+
+        function open(n) {
+            $.post(base + '/notifications/read/' + n.id).always(function() { window.location.href = base + n.link; });
+        }
 
         // Audio notification (Web Audio API beep)
         var audioCtx = null;
@@ -257,7 +263,7 @@ $request = Services::request();
         if (markAllBtn) {
             markAllBtn.addEventListener('click', function(e) {
                 e.preventDefault();
-                fetch('notifications/read_all', {method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                $.post(base + '/notifications/read_all');
                 var items = list.querySelectorAll('.notif-item');
                 items.forEach(function(item) { item.style.background = '#fff'; });
                 badge.style.display = 'none';
@@ -266,14 +272,14 @@ $request = Services::request();
         }
 
         function loadNotifications() {
-            fetch('notifications', {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            fetch(base + '/notifications', {headers: {'X-Requested-With': 'XMLHttpRequest'}})
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
                     renderNotifications(data.notifications, data.unread_count);
                 })
                 .catch(function() {
                     // Retry with credentials
-                    fetch('notifications', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                    fetch(base + '/notifications', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
                         .then(function(r) { return r.json(); })
                         .then(function(data) { renderNotifications(data.notifications, data.unread_count); });
                 });
@@ -298,10 +304,10 @@ $request = Services::request();
                     (n.message ? '<div style="font-size:11px;color:#666;margin-top:2px;">' + escHtml(n.message) + '</div>' : '') +
                     '<div style="font-size:10px;color:#999;margin-top:2px;">' + timeAgo(n.created_at) + '</div></div></div>';
                 if (n.link) {
-                    div.addEventListener('click', function() { window.location.href = n.link; });
+                    div.addEventListener('click', function() { open(n); });
                 } else {
                     div.addEventListener('click', function() {
-                        fetch('notifications/read/' + n.id, {method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                        $.post(base + '/notifications/read/' + n.id);
                         div.style.background = '#fff';
                         updateBadge(Math.max(0, (parseInt(badge.textContent) || 1) - 1));
                     });
@@ -324,13 +330,13 @@ $request = Services::request();
             return Math.floor(diff/86400) + 'd ago';
         }
 
-        function showToast(title, message, link) {
+        function showToast(title, message, n) {
             var toast = document.createElement('div');
             toast.style.cssText = 'position:fixed;top:60px;right:20px;z-index:99997;background:#fff;border-left:4px solid #3498db;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,0.2);padding:14px 18px;max-width:360px;font-size:13px;animation:slideIn 0.3s ease;cursor:pointer;';
             toast.innerHTML = '<div style="font-weight:600;margin-bottom:3px;">' + escHtml(title) + '</div>' +
                 '<div style="color:#555;">' + escHtml(message) + '</div>';
             toast.addEventListener('click', function() {
-                if (link) window.location.href = link;
+                if (n.link) open(n);
                 toast.remove();
             });
             document.body.appendChild(toast);
@@ -362,18 +368,25 @@ $request = Services::request();
 
             if (n.link) {
                 viewBtn.style.display = 'inline-block';
-                viewBtn.onclick = function() { window.location.href = n.link; };
+                viewBtn.onclick = function() { open(n); };
             } else {
                 viewBtn.style.display = 'none';
             }
 
-            // Show assign button only for new unassigned jobs
-            if (n.type === 'job_new' && n.link) {
-                assignBtn.style.display = 'inline-block';
-                assignBtn.onclick = function() { window.location.href = n.link; };
-            } else {
-                assignBtn.style.display = 'none';
-            }
+            var job = n.type === 'job_new' && /^\/printjobs\/view\/(\d+)$/.exec(n.link || '');
+            assignBtn.style.display = job ? 'inline-block' : 'none';
+            assignBtn.disabled = false;
+            assignBtn.onclick = job ? function() {
+                assignBtn.disabled = true;
+                $.post({url: base + '/printjobs/accept/' + job[1], dataType: 'json'}).done(function(res) {
+                    if (res.success) {
+                        open(n);
+                    } else {
+                        assignBtn.style.display = 'none';
+                        metaEl.textContent = res.message;
+                    }
+                }).fail(function() { assignBtn.disabled = false; });
+            } : null;
 
             overlay.style.display = 'block';
             popup.style.display = 'block';
@@ -405,33 +418,31 @@ $request = Services::request();
             }
         }
 
-        var lastUnreadCount = 0;
-
         function pollNotifications() {
-            fetch('notifications/unread_count', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            if (document.hidden && !window.beamlinkPrint) { return; }
+            fetch(base + '/notifications/unread_count', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
                 .then(function(r) { return r.json(); })
                 .then(function(data) {
-                    var count = data.count || 0;
-                    updateBadge(count);
-                    if (count > lastUnreadCount && lastUnreadCount > 0) {
-                        // New notifications arrived — fetch details
-                        fetch('notifications', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
-                            .then(function(r) { return r.json(); })
-                            .then(function(nd) {
-                                (nd.notifications || []).forEach(function(n) {
-                                    if (!seenNotifIds[n.id] && n.is_read == 0) {
-                                        seenNotifIds[n.id] = true;
-                                        playNotifSound();
-                                        showToast(n.title, n.message, n.link);
-                                        if (n.type === 'job_new' || n.type === 'job_assigned') {
-                                            showJobPopup(n);
-                                        }
-                                    }
-                                });
-                                if (isOpen) loadNotifications();
+                    updateBadge(data.count || 0);
+                    var stored = localStorage.getItem(seenKey);
+                    var latest = data.latest_id || 0;
+                    localStorage.setItem(seenKey, latest);
+                    if (stored === null || latest <= Number(stored)) { return; }
+
+                    return fetch(base + '/notifications', {credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                        .then(function(r) { return r.json(); })
+                        .then(function(nd) {
+                            var fresh = (nd.notifications || []).filter(function(n) { return Number(n.id) > Number(stored) && n.is_read == 0; }).reverse();
+                            if (fresh.length) { playNotifSound(); }
+                            fresh.forEach(function(n) {
+                                if (n.type === 'job_new' || n.type === 'job_assigned') {
+                                    showJobPopup(n);
+                                } else {
+                                    showToast(n.title, n.message, n);
+                                }
                             });
-                    }
-                    lastUnreadCount = count;
+                            if (isOpen) loadNotifications();
+                        });
                 })
                 .catch(function() {});
         }

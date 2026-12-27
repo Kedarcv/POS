@@ -480,7 +480,7 @@ class Config extends Secure_Controller
     {
         $rules = [
             'payment_reference_code_min' => 'required|integer|greater_than[0]',
-            'payment_reference_code_max' => 'required|integer|greater_than_equal_to[payment_reference_code_min]',
+            'payment_reference_code_max' => 'required|integer|greater_than_equal_to[' . max(1, (int) $this->request->getPost('payment_reference_code_min')) . ']',
         ];
         if (!$this->validate($rules)) {
             $errors = $this->validator->getErrors();

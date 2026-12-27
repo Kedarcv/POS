@@ -13,6 +13,10 @@ use App\Models\Printjob;
  * @var array       $pricing
  */
 $is_edit        = ! empty($job);
+if (session()->has('_ci_old_input')) {
+    // Validation failed: show what was typed, not what is stored.
+    $job = (object) array_merge((array) ($job ?? []), array_map(static fn ($v) => $v === '' ? null : $v, session('_ci_old_input')['post'] ?? []));
+}
 $logged_in      = $employee_info ?? null;
 $served_by_name = $logged_in ? $logged_in->first_name . ' ' . mb_substr($logged_in->last_name, 0, 1) : '';
 $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->material_id) || ! empty($job->coverage_pct));
@@ -30,6 +34,7 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
 
 <div id="required_fields_message"><?= lang('Common.fields_required_message') ?></div>
 <ul id="error_message_box" class="error_message_box"></ul>
+<?= view('partial/flash') ?>
 
 <?= form_open('printjobs/save', ['id' => 'printjob_form', 'class' => 'form-horizontal']) ?>
 <?php if ($is_edit): ?>
@@ -90,7 +95,7 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
                     <select name="job_type" id="job_type" class="form-control input-sm" required>
                         <option value="">-- Select --</option>
                         <?php foreach (Printjob::JOB_TYPES as $type): ?>
-                            <option value="<?= $type ?>" <?= ($job && $job->job_type === $type) ? 'selected' : '' ?>>
+                            <option value="<?= $type ?>" <?= ($job && ($job->job_type ?? '') === $type) ? 'selected' : '' ?>>
                                 <?= lang('Printjobs.' . $type) ?>
                             </option>
                         <?php endforeach; ?>
@@ -281,7 +286,7 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
                     <select name="assigned_to" class="form-control input-sm">
                         <option value="0">-- Unassigned --</option>
                         <?php foreach ($employees as $emp): ?>
-                            <option value="<?= $emp->person_id ?>" <?= ($job && ($job->assigned_to ?? 0) === $emp->person_id) ? 'selected' : '' ?>>
+                            <option value="<?= $emp->person_id ?>" <?= ($job && (int) ($job->assigned_to ?? 0) === (int) $emp->person_id) ? 'selected' : '' ?>>
                                 <?= esc($emp->first_name . ' ' . $emp->last_name) ?>
                             </option>
                         <?php endforeach; ?>
@@ -290,9 +295,20 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
             </div>
 
             <div class="form-group form-group-sm">
+                <label class="control-label col-xs-4" for="priority"><?= lang('Printjobs.priority') ?></label>
+                <div class="col-xs-7">
+                    <select name="priority" id="priority" class="form-control input-sm">
+                        <?php foreach (\App\Libraries\Print_shop::PRIORITIES as $priority): ?>
+                            <option value="<?= $priority ?>" <?= ($job->priority ?? 'normal') === $priority ? 'selected' : '' ?>><?= ucfirst($priority) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
                 <label class="control-label col-xs-4"><?= lang('Printjobs.deadline') ?></label>
                 <div class="col-xs-7">
-                    <input type="datetime-local" name="deadline" class="form-control input-sm" value="<?= $job && $job->deadline ? date('Y-m-d\TH:i', strtotime($job->deadline)) : '' ?>">
+                    <input type="datetime-local" name="deadline" class="form-control input-sm" value="<?= $job && ! empty($job->deadline) ? date('Y-m-d\TH:i', strtotime($job->deadline)) : '' ?>">
                 </div>
             </div>
 

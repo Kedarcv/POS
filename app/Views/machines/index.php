@@ -26,6 +26,7 @@ $connection_labels = ['network' => 'Network', 'usb' => 'USB', 'bluetooth' => 'Bl
 ?>
 
 <?= view('partial/header') ?>
+<?= view('partial/flash') ?>
 
 <div class="row" style="margin-bottom: 10px;">
     <div class="col-xs-12">
@@ -144,10 +145,9 @@ $connection_labels = ['network' => 'Network', 'usb' => 'USB', 'bluetooth' => 'Bl
                             <a href="<?= base_url('machines/edit/' . $m->id) ?>" class="btn btn-xs btn-default" title="Edit">
                                 <i class="glyphicon glyphicon-pencil"></i>
                             </a>
-                            <a href="<?= base_url('machines/delete/' . $m->id) ?>" class="btn btn-xs btn-danger" title="Delete"
-                               onclick="return confirm('Delete this machine?')">
-                                <i class="glyphicon glyphicon-trash"></i>
-                            </a>
+                            <?= form_open('machines/delete/' . $m->id, ['style' => 'display:inline;', 'onsubmit' => "return confirm('Delete this machine?');"]) ?>
+                                <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="glyphicon glyphicon-trash"></i></button>
+                            <?= form_close() ?>
                         </div>
                     </div>
                 </div>

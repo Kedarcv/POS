@@ -483,7 +483,7 @@ class Sale extends Model
                         'cash_refund'     => $cash_refund,
                         'cash_adjustment' => $cash_adjustment,
                         'employee_id'     => $employee_id,
-                        'reference_code'  => $payment['reference_code'] ?? null,
+                        'reference_code'  => $payment['reference_code'] ?? '',
                     ];
                     $success = $builder->insert($sales_payments_data);
                 } elseif ($payment_id != NEW_ENTRY) {
@@ -541,10 +541,6 @@ class Sale extends Model
 
         $item_quantity = model(Item_quantity::class);
 
-        if ($saleId != NEW_ENTRY) {
-            $this->clear_suspended_sale_detail($saleId);
-        }
-
         if (count($items) == 0) {    // TODO: ===
             return -1;    // TODO: Replace -1 with a constant
         }
@@ -564,6 +560,10 @@ class Sale extends Model
 
         // Run these queries as a transaction, we want to make sure we do all or nothing
         $this->db->transStart();
+
+        if ($saleId != NEW_ENTRY) {
+            $this->clear_suspended_sale_detail($saleId);
+        }
 
         $builder = $this->db->table('sales');
         if ($saleId == NEW_ENTRY) {
@@ -601,7 +601,7 @@ class Sale extends Model
             $builder = $this->db->table('sales_payments');
             $builder->insert($sales_payments_data);
 
-            $total_amount = floatval($total_amount) + floatval($payment['payment_amount']) - floatval($payment['cash_refund']);
+            $total_amount = floatval($total_amount) + floatval($payment['payment_amount']) - floatval($payment['cash_refund'] ?? 0);
         }
 
         $this->save_customer_rewards($customerId, $saleId, $total_amount, $totalAmountUsed);
@@ -635,17 +635,7 @@ class Sale extends Model
 
             if ($cur_item_info->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {    // TODO: === ?
                 // Update stock quantity if item type is a standard stock item and the sale is a standard sale
-                $item_quantity_data = $item_quantity->get_item_quantity($item_data['item_id'], $item_data['item_location']);
-
-                $item_quantity->save_value(
-                    [
-                        'quantity'    => $item_quantity_data->quantity - $item_data['quantity'],
-                        'item_id'     => $item_data['item_id'],
-                        'location_id' => $item_data['item_location']
-                    ],
-                    $item_data['item_id'],
-                    $item_data['item_location']
-                );
+                $item_quantity->change_quantity($item_data['item_id'], $item_data['item_location'], -$item_data['quantity']);
 
                 // If an items was deleted but later returned it's restored with this rule
                 if ($item_data['quantity'] < 0) {
@@ -832,6 +822,7 @@ class Sale extends Model
         }
 
         $this->update_sale_status($sale_id, CANCELED);
+        $this->db->table('layby_plans')->where('sale_id', $sale_id)->where('status !=', 'paid')->update(['status' => 'cancelled']);
 
         // Execute transaction
         $this->db->transComplete();

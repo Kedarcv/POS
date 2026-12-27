@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Models\Module;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /**
@@ -71,9 +72,7 @@ class Employees extends Persons
         $current_user = $this->employee->get_logged_in_employee_info();
 
         if ($employee_id !== NEW_ENTRY && ! $this->employee->canModifyEmployee($person_info->person_id, $current_user->person_id)) {
-            header('Location: ' . base_url('no_access/employees/employees'));
-
-            exit();
+            throw new RedirectException(redirect()->to(base_url('no_access/employees/employees')));
         }
 
         foreach (get_object_vars($person_info) as $property => $value) {
@@ -166,7 +165,7 @@ class Employees extends Persons
 
         // Password has been changed OR first time password set
         if (! empty($this->request->getPost('password')) && ENVIRONMENT !== 'testing') {
-            $exploded      = explode(':', $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
+            $exploded      = array_pad(explode(':', (string) $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS)), 2, '');
             $employee_data = [
                 'username'          => $this->request->getPost('username', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 'password'          => password_hash($this->request->getPost('password'), PASSWORD_DEFAULT),
@@ -198,7 +197,7 @@ class Employees extends Persons
                 'role_id'                  => $this->request->getPost('role_id') ?: null,
             ];
         } else { // Password not changed
-            $exploded      = explode(':', $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS));
+            $exploded      = array_pad(explode(':', (string) $this->request->getPost('language', FILTER_SANITIZE_FULL_SPECIAL_CHARS)), 2, '');
             $employee_data = [
                 'username'          => $this->request->getPost('username', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 'language_code'     => $exploded[0],
@@ -227,6 +226,11 @@ class Employees extends Persons
                 'next_of_kin_address'      => $this->request->getPost('next_of_kin_address', FILTER_SANITIZE_FULL_SPECIAL_CHARS) ?: null,
                 'role_id'                  => $this->request->getPost('role_id') ?: null,
             ];
+        }
+
+        // A role carries permissions, so only an administrator may hand one out.
+        if (! $isAdmin) {
+            unset($employee_data['role_id']);
         }
 
         if ($this->employee->save_employee($person_data, $employee_data, $grants_array, $employee_id)) {

@@ -99,10 +99,9 @@ $type_labels = [
                                 <i class="glyphicon glyphicon-eye-open"></i> View
                             </a>
                             <?php if (isset($next_status[$job->status])): ?>
-                                <button type="button" class="btn btn-success btn-xs btn-advance-status"
-                                        data-id="<?= (int) $job->id ?>" data-next="<?= esc($next_status[$job->status]) ?>">
-                                    <?= esc($status_config[$next_status[$job->status]]['label']) ?> →
-                                </button>
+                                <button type="button" class="btn btn-success btn-xs move-job" data-id="<?= (int) $job->id ?>" data-from="<?= $job->status ?>" data-next="<?= $next_status[$job->status] ?>">
+                                        <i class="glyphicon glyphicon-arrow-right"></i> <?= lang('Printjobs.' . $next_status[$job->status]) ?>
+                                    </button>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -114,30 +113,6 @@ $type_labels = [
 
 <script type="text/javascript">
     $(document).ready(function() {
-        $('.btn-advance-status').click(function(e) {
-            e.stopPropagation();
-            var btn = $(this);
-            var jobId = btn.data('id');
-            var nextStatus = btn.data('next');
-            var origText = btn.text();
-
-            btn.prop('disabled', true).text('Updating...');
-
-            $.post('<?= base_url('printjobs/update_status') ?>/' + jobId, {
-                status: nextStatus
-            }, function(response) {
-                if (response.success) {
-                    location.reload();
-                } else {
-                    alert('Failed: ' + (response.message || 'Unknown error'));
-                    btn.prop('disabled', false).text(origText);
-                }
-            }).fail(function() {
-                alert('Network error');
-                btn.prop('disabled', false).text(origText);
-            });
-        });
-
         $('.my-job-card').click(function(e) {
             if (!$(e.target).hasClass('btn') && !$(e.target).hasClass('btn-advance-status') && !$(e.target).closest('a').length) {
                 window.location = '<?= base_url('printjobs/view/') ?>' + $(this).data('id');
@@ -146,4 +121,5 @@ $type_labels = [
     });
 </script>
 
+<?= view('printjobs/actions') ?>
 <?= view('partial/footer') ?>

@@ -64,6 +64,9 @@ $routes->get('printjobs/edit/(:num)', 'Printjobs::edit/$1');
 $routes->post('printjobs/save', 'Printjobs::save');
 $routes->post('printjobs/update_status/(:num)', 'Printjobs::updateStatus/$1');
 $routes->post('printjobs/assign/(:num)', 'Printjobs::assign/$1');
+$routes->post('printjobs/accept/(:num)', 'Printjobs::accept/$1');
+$routes->get('printjobs/incoming', 'Printjobs::incoming');
+$routes->get('printjobs/history', 'Printjobs::history');
 $routes->post('printjobs/add_material_usage/(:num)', 'Printjobs::addMaterialUsage/$1');
 $routes->post('printjobs/delete/(:num)', 'Printjobs::delete/$1');
 $routes->post('printjobs/upload_file/(:num)', 'Printjobs::postUploadFile/$1');
@@ -100,7 +103,7 @@ $routes->get('machines', 'Machines::index');
 $routes->get('machines/new', 'Machines::new');
 $routes->get('machines/edit/(:num)', 'Machines::edit/$1');
 $routes->post('machines/save', 'Machines::save');
-$routes->get('machines/delete/(:num)', 'Machines::delete/$1');
+$routes->post('machines/delete/(:num)', 'Machines::delete/$1');
 $routes->get('machines/json', 'Machines::json');
 
 // ═══════════════════════════════════════════════
@@ -164,7 +167,12 @@ $routes->post('webhook/pesepay', 'Webhook::pesepayCallback');
 $routes->post('webhook/ecocash', 'Webhook::ecocashCallback');
 $routes->post('webhook/paynow', 'Webhook::paynowCallback');
 $routes->post('sales/initiate_ecocash', 'Sales::postInitiateEcocash');
-$routes->get('sales/check_ecocash/(:any)/(:any)', 'Sales::getCheckEcocashStatus/$1/$2');
+$routes->get('sales/check_ecocash/(:alphanum)', 'Sales::getCheckEcocashStatus/$1');
+
+// Till -> print shop hand-off
+$routes->post('sales/send_to_printing', 'Sales::postSendToPrinting');
+$routes->get('sales/print_queue', 'Sales::getPrintQueue');
+$routes->post('sales/print_collected/(:num)', 'Sales::postPrintCollected/$1');
 
 // ═══════════════════════════════════════════════
 // SALES / POS REGISTER
@@ -236,3 +244,30 @@ $routes->post('notifications/read_all', 'Notifications::read_all');
 // ═══════════════════════════════════════════════
 $routes->get('config/printer', 'Printer_config::index');
 $routes->post('config/printer/save', 'Printer_config::save');
+
+// ═══════════════════════════════════════════════
+// BRANCHES AND SYNC
+// ═══════════════════════════════════════════════
+$routes->get('branches', 'Branches::index');
+$routes->get('branches/new', 'Branches::form');
+$routes->get('branches/edit/(:num)', 'Branches::form/$1');
+$routes->post('branches/save', 'Branches::save');
+$routes->post('branches/save/(:num)', 'Branches::save/$1');
+$routes->get('branches/view/(:num)', 'Branches::show/$1');
+$routes->post('branches/key/(:num)', 'Branches::key/$1');
+$routes->get('branches/setup', 'Branches::setup');
+$routes->post('branches/setup', 'Branches::saveSetup');
+$routes->post('branches/sync', 'Branches::syncNow');
+$routes->post('branches/retry', 'Branches::retryFailed');
+$routes->get('branches/reports', 'Branches::reports');
+$routes->get('branches/stock', 'Branches::stock');
+$routes->get('branches/records', 'Branches::records');
+$routes->get('branches/transfers', 'Branches::transfers');
+$routes->get('branches/transfers/new', 'Branches::newTransfer');
+$routes->get('branches/transfers/items', 'Branches::transferItems');
+$routes->post('branches/transfers/send', 'Branches::sendTransfer');
+$routes->get('branches/transfers/([0-9a-f-]{36})', 'Branches::transfer/$1');
+$routes->post('branches/transfers/([0-9a-f-]{36})', 'Branches::receiveTransfer/$1');
+// Called by branch installs, authenticated by their connection key.
+$routes->post('api/sync/exchange', 'Sync_api::exchange');
+$routes->get('api/sync/catalogue', 'Sync_api::catalogue');

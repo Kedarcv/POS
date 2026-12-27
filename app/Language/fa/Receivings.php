@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "افزودن مورد به دریافت نشد.",
     "unsuccessfully_updated"       => "دریافت به روزرسانی انجام نشد.",
     "update"                       => "به روز رسانی",
+    'transfer_insufficient_stock' => '',
 ];

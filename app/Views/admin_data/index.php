@@ -1,3 +1,5 @@
+<?= view('partial/header') ?>
+
 <div class="panel panel-default">
     <div class="panel-heading"><strong>Administrator Data Tools</strong></div>
     <div class="panel-body">
@@ -22,3 +24,5 @@
         <?= form_close() ?>
     </div>
 </div>
+
+<?= view('partial/footer') ?>

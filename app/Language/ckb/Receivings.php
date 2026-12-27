@@ -56,4 +56,5 @@ return [
     'unable_to_add_item' => "زیادکردنی ئایتم بۆ وەرگرتن شکستی هێنا.",
     'unsuccessfully_updated' => "نوێکردنەوەی وەرگرتن شکستی هێنا.",
     'update' => "نوێکردنەوە",
+    'transfer_insufficient_stock' => '',
 ];

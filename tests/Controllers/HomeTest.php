@@ -5,8 +5,9 @@ namespace Tests\Controllers;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
-use CodeIgniter\Config\Services;
 use App\Models\Employee;
+
+require_once __DIR__ . '/SignsInTrait.php';
 
 /**
  * Test suite for Home controller password validation
@@ -19,6 +20,7 @@ class HomeTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
     use FeatureTestTrait;
+    use SignsInTrait;
 
     protected $migrate     = true;
     protected $migrateOnce = true;
@@ -31,6 +33,13 @@ class HomeTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->beginIsolation();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->endIsolation();
+        parent::tearDown();
     }
 
     /**
@@ -224,9 +233,7 @@ class HomeTest extends CIUnitTestCase
      */
     protected function resetSession(): void
     {
-        $session = Services::session();
-        $session->destroy();
-        $session->set('person_id', 1); // Admin user
+        $this->signIn(1, 'home');
     }
     
     /**
@@ -237,30 +244,7 @@ class HomeTest extends CIUnitTestCase
      */
     protected function createNonAdminEmployee(array $overrides = []): int
     {
-        $personData = [
-            'first_name'   => $overrides['first_name'] ?? 'NonAdmin',
-            'last_name'    => $overrides['last_name'] ?? 'User',
-            'email'        => $overrides['email'] ?? 'nonadmin@test.com',
-            'phone_number' => $overrides['phone_number'] ?? '555-1234'
-        ];
-        
-        $employeeData = [
-            'username'      => $overrides['username'] ?? 'nonadmin',
-            'password'      => password_hash($overrides['password'] ?? 'password123', PASSWORD_DEFAULT),
-            'hash_version'  => 2,
-            'language_code' => 'en',
-            'language'      => 'english'
-        ];
-        
-        $grantsData = [
-            ['permission_id' => 'customers', 'menu_group' => 'home'],
-            ['permission_id' => 'sales', 'menu_group' => 'home']
-        ];
-        
-        $employeeModel = model(Employee::class);
-        $employeeModel->save_employee($personData, $employeeData, $grantsData, NEW_ENTRY);
-        
-        return $employeeModel->get_found_rows('');
+        return $this->insertEmployee($overrides);
     }
     
     /**
@@ -271,10 +255,7 @@ class HomeTest extends CIUnitTestCase
      */
     protected function loginAs(int $personId): void
     {
-        $session = Services::session();
-        $session->destroy();
-        $session->set('person_id', $personId);
-        $session->set('menu_group', 'home');
+        $this->signIn($personId, 'home');
     }
     
     // ========== BOLA Authorization Tests ==========

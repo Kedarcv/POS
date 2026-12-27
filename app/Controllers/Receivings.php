@@ -8,6 +8,7 @@ use App\Libraries\Barcode_lib;
 use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_kit;
+use App\Models\Item_quantity;
 use App\Models\Receiving;
 use App\Models\Stock_location;
 use App\Models\Supplier;
@@ -24,6 +25,7 @@ class Receivings extends Secure_Controller
     private Inventory $inventory;
     private Item $item;
     private Item_kit $item_kit;
+    private Item_quantity $item_quantity;
     private Receiving $receiving;
     private Stock_location $stock_location;
     private Supplier $supplier;
@@ -39,6 +41,7 @@ class Receivings extends Secure_Controller
 
         $this->inventory = model(Inventory::class);
         $this->item_kit = model(Item_kit::class);
+        $this->item_quantity = model(Item_quantity::class);
         $this->item = model(Item::class);
         $this->receiving = model(Receiving::class);
         $this->stock_location = model(Stock_location::class);
@@ -117,7 +120,8 @@ class Receivings extends Secure_Controller
             $this->receiving_lib->clear_reference();
             $mode = $this->request->getPost('mode', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $this->receiving_lib->set_mode($mode);
-        } elseif ($this->stock_location->is_allowed_location($stock_source, 'receivings')) {
+        } elseif ($this->stock_location->is_allowed_location((int) $stock_source, 'receivings')
+            && (!$stock_destination || $this->stock_location->is_allowed_location((int) $stock_destination, 'receivings'))) {
             $this->receiving_lib->set_stock_source($stock_source);
             $this->receiving_lib->set_stock_destination($stock_destination);
         }
@@ -387,12 +391,38 @@ class Receivings extends Secure_Controller
      */
     public function postRequisitionComplete(): string
     {
-        if ($this->receiving_lib->get_stock_source() != $this->receiving_lib->get_stock_destination()) {
-            foreach ($this->receiving_lib->get_cart() as $item) {
-                $this->receiving_lib->delete_item($item['line']);
-                $this->receiving_lib->add_item($item['item_id'], $item['quantity'], $this->receiving_lib->get_stock_destination(), $item['discount_type']);
-                $this->receiving_lib->add_item($item['item_id'], -$item['quantity'], $this->receiving_lib->get_stock_source(), $item['discount_type']);
+        $source      = (int) $this->receiving_lib->get_stock_source();
+        $destination = (int) $this->receiving_lib->get_stock_destination();
+
+        if ($source !== $destination) {
+            $cart = $this->receiving_lib->get_cart();
+
+            // Nothing may leave the source that is not there.
+            foreach ($cart as $item) {
+                $pack_size = (float) $item['receiving_quantity'] !== 0.0 ? (float) $item['receiving_quantity'] : 1.0;
+                $on_hand   = (float) $this->item_quantity->get_item_quantity((int) $item['item_id'], $source)->quantity;
+
+                if ((float) $item['quantity'] <= 0 || round($item['quantity'] * $pack_size, 3) > round($on_hand, 3)) {
+                    return $this->_reload(['error' => lang('Receivings.transfer_insufficient_stock', [$item['name'], to_quantity_decimals((string) $on_hand)])]);
+                }
             }
+
+            $transfer = [];
+            $line     = 0;
+
+            foreach ($cart as $item) {
+                foreach ([[$destination, 1], [$source, -1]] as [$location, $direction]) {
+                    $transfer[++$line] = array_merge($item, [
+                        'line'          => $line,
+                        'item_location' => $location,
+                        'stock_name'    => $this->stock_location->get_location_name($location),
+                        'quantity'      => $item['quantity'] * $direction,
+                        'total'         => $item['total'] * $direction,
+                    ]);
+                }
+            }
+
+            $this->receiving_lib->set_cart($transfer);
 
             return $this->postComplete();
         } else {

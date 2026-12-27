@@ -58,4 +58,6 @@ return [
     'admin_data'                 => 'Administrator Data Tools',
     'admin_data_desc'            => 'Import stock and clear operational data.',
     'timeclocks_desc'            => '',
+    'branches' => 'Branches',
+    'branches_desc' => 'Add branches, see combined sales and stock, and send stock between them.',
 ];

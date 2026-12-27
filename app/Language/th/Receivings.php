@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "ไม่สามารถเพิ่มสินค้าได้",
     "unsuccessfully_updated"       => "ทำการปรับปรุง Receiving ไม่ได้",
     "update"                       => "ปรับปรุง",
+    'transfer_insufficient_stock' => '',
 ];

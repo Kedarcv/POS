@@ -114,6 +114,45 @@ Do **not** use below command on live deployments unless you want to tear everyth
     docker/uninstall.sh
 ```
 
+## Branches and head office
+
+One install is **head office** and collects every shop's sales, stock, expenses, print jobs, laybys and cash-ups. Each shop runs its own install, sells without internet, and catches up when the line is back.
+
+### 1. Head office
+
+Branches must be able to reach head office, so it runs on a server. The desktop app only listens on its own computer and cannot be head office.
+
+1. Point a domain name at the server and open ports 80 and 443.
+2. Get the code, then run `composer install --no-dev` and `npm install && npm run build`.
+3. Create `hq.env` next to `docker-compose.hq.yml`. Use your own long passwords, and `openssl rand -hex 32` for the encryption key. Never commit this file, and keep a copy somewhere safe.
+
+    ```
+    HQ_DOMAIN=pos.example.co.zw
+    DB_PASSWORD=
+    DB_ROOT_PASSWORD=
+    ENCRYPTION_KEY=
+    ```
+
+4. Start it: `docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build`
+5. Sign in, change the admin password, and open **Branches > Connection > Make this head office**.
+
+Not using Docker? Keep `php spark sync:worker` running with your service manager, or run `php spark sync:worker --once` every minute from cron.
+
+### 2. Each branch
+
+1. At head office: **Branches > Add branch**, then **Create key**. The key is shown once.
+2. At the branch: install the desktop app, then **Branches > Connection > This is a branch**. Enter the head office address and the key.
+
+The desktop app runs the sync worker itself. **Branches > Connection** shows when it last synced and how much is waiting.
+
+### Good to know
+
+- Head office owns the item list and prices. Items are matched by barcode, or by name when there is no barcode. Quantities always belong to the shop.
+- Stock moves with **Branches > Stock transfers**. It leaves the sender's shelf at once and arrives when the other shop receives it.
+- One key works on one computer. To replace a branch computer, restore its backup on the new one. A fresh install under the same key is refused, because its sale numbers would start again and overwrite the old sales.
+- Set the same time zone in every install, under **Configuration > Locale**. A new install starts on New York time.
+- Employees, customers and settings are not copied to other branches.
+
 ## Cloud install
 
 If you choose DigitalOcean:

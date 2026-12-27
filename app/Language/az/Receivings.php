@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Qəbul etmək üçün əlavə addım uğursuz oldu.",
     "unsuccessfully_updated"       => "Yeniləmə alınmadı.",
     "update"                       => "Yenilə",
+    'transfer_insufficient_stock' => '',
 ];

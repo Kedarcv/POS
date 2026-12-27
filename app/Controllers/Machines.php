@@ -76,6 +76,10 @@ class Machines extends Secure_Controller
             'notes'           => $this->request->getPost('notes'),
         ];
 
+        if (trim((string) $input['name']) === '') {
+            return redirect()->back()->withInput()->with('error', 'Give the machine a name.');
+        }
+
         if ($id > 0) {
             $this->machine->update($id, $input);
 
@@ -88,7 +92,7 @@ class Machines extends Secure_Controller
     }
 
     /**
-     * GET /machines/delete/(:num) — Delete machine
+     * POST /machines/delete/(:num) — Delete machine
      */
     public function delete(int $id = 0)
     {

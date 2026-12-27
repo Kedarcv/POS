@@ -400,6 +400,21 @@ function to_quantity_decimals(?string $number): string
 }
 
 /**
+ * A quantity as it is stored, up to three decimals and without padding. Unlike
+ * to_quantity_decimals() it never rounds 2.5 to 2 when the shop shows whole
+ * numbers, so it is safe to put back into a form.
+ */
+function to_exact_quantity(float|string|null $number): string
+{
+    $fmt = new NumberFormatter(config(OSPOS::class)->settings['number_locale'], NumberFormatter::DECIMAL);
+    $fmt->setAttribute(NumberFormatter::MIN_FRACTION_DIGITS, 0);
+    $fmt->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, 3);
+    $fmt->setAttribute(NumberFormatter::GROUPING_USED, 0);
+
+    return (string) $fmt->format((float) $number);
+}
+
+/**
  * Converts a string to locale-specific number format for display.
  */
 function to_decimals(?string $number, ?string $decimals = null, int $type = NumberFormatter::DECIMAL): string

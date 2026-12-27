@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "غير قادر على إضافة صنف للإستلام.",
     "unsuccessfully_updated"       => "لم يتم تحديث الإستلام بنجاح.",
     "update"                       => "تحديث",
+    'transfer_insufficient_stock' => '',
 ];

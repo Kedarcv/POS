@@ -17,16 +17,17 @@ $category_icons = [
 ?>
 
 <?= view('partial/header') ?>
+<?= view('partial/flash') ?>
 
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;">
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
-                <i class="bi bi-box-seam"></i> <?= esc($title) ?>
+                <i class="glyphicon glyphicon-inbox"></i> <?= esc($title) ?>
             </h3>
             <button class="btn btn-success btn-sm" data-toggle="modal" data-target="#addMaterialModal">
-                <i class="bi bi-plus-lg"></i> Add Material
+                <i class="glyphicon glyphicon-plus"></i> Add Material
             </button>
         </div>
     </div>
@@ -36,7 +37,7 @@ $category_icons = [
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
         <div class="alert alert-warning" style="margin-bottom:0;">
-            <strong><i class="bi bi-exclamation-triangle"></i> Low Stock Alert:</strong>
+            <strong><i class="glyphicon glyphicon-warning-sign"></i> Low Stock Alert:</strong>
             <?= count($low_stock) ?> item(s) are at or below reorder level.
         </div>
     </div>
@@ -90,7 +91,7 @@ $category_icons = [
                                         data-name="<?= esc($m->name) ?>"
                                         data-unit="<?= esc($m->unit) ?>"
                                         title="Receive Stock">
-                                        <i class="bi bi-box-arrow-in-down"></i> Receive
+                                        <i class="glyphicon glyphicon-import"></i> Receive
                                     </button>
                                     <button class="btn btn-xs btn-default edit-material"
                                         data-id="<?= $m->id ?>"
@@ -104,10 +105,10 @@ $category_icons = [
                                         data-supplier="<?= esc($m->supplier ?? '') ?>"
                                         data-item="<?= $m->item_id ?? '' ?>"
                                         title="Edit">
-                                        <i class="bi bi-pencil"></i>
+                                        <i class="glyphicon glyphicon-pencil"></i>
                                     </button>
                                     <?= form_open('printjobs/delete_material/' . $m->id, 'style="display:inline;" onsubmit="return confirm(\'Delete?\');"') ?>
-                                        <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                                        <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="glyphicon glyphicon-trash"></i></button>
                                     <?= form_close() ?>
                                 </td>
                             </tr>

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Penambahan Item kedalam Pembelian Barang gagal.",
     "unsuccessfully_updated"       => "Pembelian barang gagal Diperbaharui.",
     "update"                       => "Memperbarui",
+    'transfer_insufficient_stock' => '',
 ];

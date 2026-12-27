@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Vložení položky do příjemky se nezdařilo.",
     "unsuccessfully_updated"       => "Změna příjemky se nezdařila.",
     "update"                       => "Upravit",
+    'transfer_insufficient_stock' => '',
 ];
