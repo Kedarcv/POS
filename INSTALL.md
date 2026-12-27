@@ -150,7 +150,7 @@ The desktop app runs the sync worker itself. **Branches > Connection** shows whe
 - Head office owns the item list and prices. Items are matched by barcode, or by name when there is no barcode. Quantities always belong to the shop.
 - Stock moves with **Branches > Stock transfers**. It leaves the sender's shelf at once and arrives when the other shop receives it.
 - One key works on one computer. To replace a branch computer, restore its backup on the new one. A fresh install under the same key is refused, because its sale numbers would start again and overwrite the old sales.
-- Set the same time zone in every install, under **Configuration > Locale**. A new install starts on New York time.
+- Set the same time zone in every install, under **Settings > Configuration > Localization**. A new install starts on Harare time; one that has already recorded sales keeps the time zone it had.
 - Employees, customers and settings are not copied to other branches.
 
 ## Cloud install

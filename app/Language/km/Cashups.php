@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "ធ្វើបច្ចុប្បន្នភាពសាច់ប្រាក់សរុប",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

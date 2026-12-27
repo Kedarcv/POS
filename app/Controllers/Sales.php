@@ -102,12 +102,10 @@ class Sales extends Secure_Controller
 
             $data['filters'] = [
                 'only_cash'         => lang('Sales.cash_filter'),
-                'only_due'          => lang('Sales.due_filter'),
-                'only_check'        => lang('Sales.check_filter'),
-                'only_creditcard'   => lang('Sales.credit_filter'),
-                'only_debit'        => lang('Sales.debit'),
+                'only_ecocash'      => lang('Sales.ecocash'),
+                'only_card'         => lang('Sales.card'),
                 'only_bank_transfer'=> lang('Sales.bank_transfer'),
-                'only_wallet'       => lang('Sales.wallet'),
+                'only_due'          => lang('Sales.due_filter'),
                 'only_invoices'     => lang('Sales.invoice_filter'),
                 'selected_customer' => lang('Sales.selected_customer')
             ];
@@ -1692,7 +1690,7 @@ class Sales extends Secure_Controller
         $data['balance_due'] = $balance_due != 0;
 
         // Don't allow gift card to be a payment option in a sale transaction edit because it's a complex change
-        $payment_options = $this->sale->get_payment_options(false);
+        $payment_options = keep_payment_types($this->sale->get_payment_options(false), array_column($data['payments'], 'payment_type'));
 
         if ($this->sale_lib->reset_cash_rounding()) {
             $payment_options[lang('Sales.cash_adjustment')] = lang('Sales.cash_adjustment');

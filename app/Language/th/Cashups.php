@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "ปรับปรุง ยอดรับเงินสด",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

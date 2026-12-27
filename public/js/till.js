@@ -337,17 +337,22 @@
 
     /* ---------- Full screen ---------- */
 
+    // Gives the sale the whole width and hides the browser's own bars. The menu
+    // stays on every page.
     function fullScreen() {
         const $toggle = $('#full_screen_button');
-        const apply = (on) => {
+        const root = document.documentElement;
+        const show = (on) => {
             $('body').toggleClass('till-fullscreen', on);
             $toggle.attr('aria-pressed', String(on));
         };
-        apply(!!$toggle.length && localStorage.getItem('till_fullscreen') === '1');
+        show(!!$toggle.length && localStorage.getItem('till_fullscreen') === '1');
         $toggle.on('click', () => {
             const on = !$('body').hasClass('till-fullscreen');
             localStorage.setItem('till_fullscreen', on ? '1' : '');
-            apply(on);
+            show(on);
+            const change = on ? root.requestFullscreen?.() : (document.fullscreenElement ? document.exitFullscreen() : null);
+            change?.catch(() => {});
         });
     }
 

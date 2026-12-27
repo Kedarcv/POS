@@ -2,6 +2,7 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Shop_features;
 use App\Models\Employee;
 use App\Models\Module;
 use CodeIgniter\HTTP\Exceptions\RedirectException;
@@ -55,26 +56,11 @@ class Secure_Controller extends BaseController
 
         // Load up global global_view_data visible to all the loaded views
         $this->session = session();
-        if ($menu_group == null) {
-            $menu_group = $this->session->get('menu_group');
-        } else {
+        if ($menu_group !== null) {
             $this->session->set('menu_group', $menu_group);
         }
 
-        $allowed_modules = $menu_group == 'home'
-            ? $this->module->get_allowed_home_modules($logged_in_employee_info->person_id)
-            : $this->module->get_allowed_office_modules($logged_in_employee_info->person_id);
-
-        // Initialized even when zero modules are allowed for this menu group
-        // (e.g. an employee/role with no 'office'-or-'both' grants) — without
-        // this, the key is simply absent whenever the loop runs zero times,
-        // and every view that reads $allowed_modules (partial/header.php)
-        // hard-crashes with "Undefined variable" instead of just showing an
-        // empty menu.
-        $this->global_view_data = ['allowed_modules' => []];
-        foreach ($allowed_modules->getResult() as $module) {
-            $this->global_view_data['allowed_modules'][] = $module;
-        }
+        $this->global_view_data = ['menu' => Shop_features::menu($this->module->get_allowed_module_ids((int) $logged_in_employee_info->person_id))];
 
         $this->global_view_data += [
             'user_info'       => $logged_in_employee_info,

@@ -60,4 +60,9 @@ return [
     'timeclocks_desc'            => '',
     'branches' => 'Branches',
     'branches_desc' => 'Add branches, see combined sales and stock, and send stock between them.',
+    'group_printing' => 'Printing',
+    'group_customers' => 'Customers',
+    'group_stock' => 'Stock',
+    'group_money' => 'Money',
+    'group_settings' => 'Settings',
 ];

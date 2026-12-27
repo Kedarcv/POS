@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "Pul vahidi Yeniləndi",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

@@ -6,6 +6,7 @@ use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Database\ResultInterface;
 use CodeIgniter\Model;
 use App\Libraries\Sale_lib;
+use App\Libraries\Shop_features;
 use Config\OSPOS;
 use ReflectionException;
 
@@ -287,6 +288,14 @@ class Sale extends Model
 
         if ($filters['only_wallet']) {
             $builder->like('payment_type', lang('Sales.wallet'));
+        }
+
+        if (! empty($filters['only_ecocash'])) {
+            $builder->like('payment_type', lang('Sales.ecocash'));
+        }
+
+        if (! empty($filters['only_card'])) {
+            $builder->whereIn('payment_type', [lang('Sales.card'), lang('Sales.credit'), lang('Sales.debit')]);
         }
 
         $builder->groupBy('payment_type');
@@ -914,11 +923,11 @@ class Sale extends Model
     {
         $payments = get_payment_options();
 
-        if ($giftcard) {
+        if ($giftcard && Shop_features::giftCards()) {
             $payments[lang('Sales.giftcard')] = lang('Sales.giftcard');
         }
 
-        if ($reward_points) {
+        if ($reward_points && Shop_features::rewards()) {
             $payments[lang('Sales.rewards')] = lang('Sales.rewards');
         }
         $sale_lib = new Sale_lib();
@@ -1523,6 +1532,14 @@ class Sale extends Model
 
         if ($filters['only_wallet']) {
             $builder->like('payments.payment_type', lang('Sales.wallet'));
+        }
+
+        if (! empty($filters['only_ecocash'])) {
+            $builder->like('payments.payment_type', lang('Sales.ecocash'));
+        }
+
+        if (! empty($filters['only_card'])) {
+            $builder->whereIn('payments.payment_type', [lang('Sales.card'), lang('Sales.credit'), lang('Sales.debit')]);
         }
     }
 }

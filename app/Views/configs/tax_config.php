@@ -1,3 +1,4 @@
+<?php use App\Libraries\Shop_features; ?>
 <?php
 /**
  * @var array $tax_code_options
@@ -81,6 +82,7 @@
                 </div>
             </div>
 
+            <?php if (Shop_features::destinationTax()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.use_destination_based_tax'), 'use_destination_based_tax', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-2">
@@ -92,7 +94,9 @@
                     ]) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
+            <?php if (Shop_features::destinationTax()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.default_tax_code'), 'default_tax_code', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-2">
@@ -104,7 +108,9 @@
                     ) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
+            <?php if (Shop_features::destinationTax()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.default_tax_category'), 'default_tax_category', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-2">
@@ -116,7 +122,9 @@
                     ) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
+            <?php if (Shop_features::destinationTax()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.default_tax_jurisdiction'), 'default_tax_jurisdiction', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-2">
@@ -128,6 +136,7 @@
                     ) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
             <?= form_submit([
                 'name'  => 'submit_tax',

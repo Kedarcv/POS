@@ -1256,12 +1256,10 @@ class Reports extends Secure_Controller
         return [
             'all'           => lang('Common.none_selected_text'),
             'cash'          => lang('Sales.cash'),
+            'ecocash'       => lang('Sales.ecocash'),
+            'card'          => lang('Sales.card'),
             'due'           => lang('Sales.due'),
-            'check'         => lang('Sales.check'),
-            'credit'        => lang('Sales.credit'),
-            'debit'         => lang('Sales.debit'),
             'bank_transfer' => lang('Sales.bank_transfer'),
-            'wallet'        => lang('Sales.wallet'),
             'invoices'      => lang('Sales.invoice')
         ];
     }

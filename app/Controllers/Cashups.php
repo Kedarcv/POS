@@ -108,6 +108,8 @@ class Cashups extends Secure_Controller
             && floatval($cash_ups_info->closed_amount_due) == 0
             && floatval($cash_ups_info->closed_amount_card) == 0
             && floatval($cash_ups_info->closed_amount_check) == 0
+            && floatval($cash_ups_info->closed_amount_ecocash) == 0
+            && floatval($cash_ups_info->closed_amount_bank) == 0
         ) {
             // Set the close date and time to the actual as this is a close session
             $cash_ups_info->close_date = date('Y-m-d H:i:s');
@@ -154,12 +156,17 @@ class Cashups extends Secure_Controller
                     } elseif ($row['trans_type'] == lang('Sales.due')) {
                         $cash_ups_info->closed_amount_due += $row['trans_amount'];
                     } elseif (
+                        $row['trans_type'] == lang('Sales.card') ||
                         $row['trans_type'] == lang('Sales.debit') ||
                         $row['trans_type'] == lang('Sales.credit')
                     ) {
                         $cash_ups_info->closed_amount_card += $row['trans_amount'];
                     } elseif ($row['trans_type'] == lang('Sales.check')) {
                         $cash_ups_info->closed_amount_check += $row['trans_amount'];
+                    } elseif ($row['trans_type'] == lang('Sales.ecocash')) {
+                        $cash_ups_info->closed_amount_ecocash += $row['trans_amount'];
+                    } elseif (in_array($row['trans_type'], [lang('Sales.bank_transfer'), lang('Sales.pesepay'), lang('Sales.wallet')], true)) {
+                        $cash_ups_info->closed_amount_bank += $row['trans_amount'];
                     }
                 }
             }
@@ -180,7 +187,7 @@ class Cashups extends Secure_Controller
                 $cash_ups_info->closed_amount_cash -= $row['amount'];
             }
 
-            $cash_ups_info->closed_amount_total = $this->_calculate_total($cash_ups_info->open_amount_cash, $cash_ups_info->transfer_amount_cash, $cash_ups_info->closed_amount_cash, $cash_ups_info->closed_amount_due, $cash_ups_info->closed_amount_card, $cash_ups_info->closed_amount_check);
+            $cash_ups_info->closed_amount_total = $this->_calculate_total($cash_ups_info->open_amount_cash, $cash_ups_info->transfer_amount_cash, $cash_ups_info->closed_amount_cash, $cash_ups_info->closed_amount_due, $cash_ups_info->closed_amount_card, $cash_ups_info->closed_amount_check, (float) $cash_ups_info->closed_amount_ecocash, (float) $cash_ups_info->closed_amount_bank);
         }
 
         $data['cash_ups_info'] = $cash_ups_info;
@@ -221,6 +228,8 @@ class Cashups extends Secure_Controller
             'closed_amount_due'    => parse_decimals($this->request->getPost('closed_amount_due')),
             'closed_amount_card'   => parse_decimals($this->request->getPost('closed_amount_card')),
             'closed_amount_check'  => parse_decimals($this->request->getPost('closed_amount_check')),
+            'closed_amount_ecocash' => parse_decimals($this->request->getPost('closed_amount_ecocash') ?? '0'),
+            'closed_amount_bank'   => parse_decimals($this->request->getPost('closed_amount_bank') ?? '0'),
             'closed_amount_total'  => parse_decimals($this->request->getPost('closed_amount_total')),
             'note'                 => $this->request->getPost('note') != null,
             'description'          => $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
@@ -270,7 +279,7 @@ class Cashups extends Secure_Controller
         $closed_amount_card = parse_decimals($this->request->getPost('closed_amount_card'));
         $closed_amount_check = parse_decimals($this->request->getPost('closed_amount_check'));
 
-        $total = $this->_calculate_total($open_amount_cash, $transfer_amount_cash, $closed_amount_due, $closed_amount_cash, $closed_amount_card, $closed_amount_check);    // TODO: hungarian notation
+        $total = $this->_calculate_total($open_amount_cash, $transfer_amount_cash, $closed_amount_due, $closed_amount_cash, $closed_amount_card, $closed_amount_check, (float) parse_decimals($this->request->getPost('closed_amount_ecocash') ?? '0'), (float) parse_decimals($this->request->getPost('closed_amount_bank') ?? '0'));    // TODO: hungarian notation
 
         return $this->response->setJSON(['total' => to_currency_no_money($total)]);
     }
@@ -278,8 +287,8 @@ class Cashups extends Secure_Controller
     /**
      * Calculate total
      */
-    private function _calculate_total(float $open_amount_cash, float $transfer_amount_cash, float $closed_amount_due, float $closed_amount_cash, float $closed_amount_card, $closed_amount_check): float    // TODO: need to get rid of hungarian notation here. Also, the signature is pretty long.  Perhaps they need to go into an object or array?
+    private function _calculate_total(float $open_amount_cash, float $transfer_amount_cash, float $closed_amount_due, float $closed_amount_cash, float $closed_amount_card, $closed_amount_check, float $closed_amount_ecocash = 0, float $closed_amount_bank = 0): float    // TODO: need to get rid of hungarian notation here. Also, the signature is pretty long.  Perhaps they need to go into an object or array?
     {
-        return ($closed_amount_cash - $open_amount_cash - $transfer_amount_cash + $closed_amount_due + $closed_amount_card + $closed_amount_check);
+        return ($closed_amount_cash - $open_amount_cash - $transfer_amount_cash + $closed_amount_due + $closed_amount_card + $closed_amount_check + $closed_amount_ecocash + $closed_amount_bank);
     }
 }

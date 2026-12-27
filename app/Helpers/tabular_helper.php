@@ -872,7 +872,8 @@ function cashup_headers(): array
         ['note'                 => lang('Cashups.note')],
         ['closed_amount_due'    => lang('Cashups.closed_amount_due')],
         ['closed_amount_card'   => lang('Cashups.closed_amount_card')],
-        ['closed_amount_check'  => lang('Cashups.closed_amount_check')],
+        ['closed_amount_ecocash' => lang('Sales.ecocash')],
+        ['closed_amount_bank'   => lang('Cashups.closed_amount_bank')],
         ['closed_amount_total'  => lang('Cashups.closed_amount_total')]
     ];
 }
@@ -907,7 +908,8 @@ function get_cash_up_data_row(object $cash_up): array
         'note'                 => $cash_up->note ? '<span class="glyphicon glyphicon-ok"></span>' : '<span class="glyphicon glyphicon-remove"></span>',
         'closed_amount_due'    => to_currency($cash_up->closed_amount_due),
         'closed_amount_card'   => to_currency($cash_up->closed_amount_card),
-        'closed_amount_check'  => to_currency($cash_up->closed_amount_check),
+        'closed_amount_ecocash' => to_currency($cash_up->closed_amount_ecocash),
+        'closed_amount_bank'   => to_currency($cash_up->closed_amount_bank),
         'closed_amount_total'  => to_currency($cash_up->closed_amount_total),
         'edit'                 => anchor(
             "$controller/view/$cash_up->cashup_id",

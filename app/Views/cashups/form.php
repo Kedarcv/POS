@@ -179,6 +179,47 @@
         </div>
 
         <div class="form-group form-group-sm">
+            <?= form_label(lang('Sales.ecocash'), 'closed_amount_ecocash', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-4">
+                <div class="input-group input-group-sm">
+                    <?php if (!is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                    <?= form_input([
+                        'name'  => 'closed_amount_ecocash',
+                        'id'    => 'closed_amount_ecocash',
+                        'class' => 'form-control input-sm',
+                        'value' => to_currency_no_money($cash_ups_info->closed_amount_ecocash)
+                    ]) ?>
+                    <?php if (is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Cashups.closed_amount_bank'), 'closed_amount_bank', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-4">
+                <div class="input-group input-group-sm">
+                    <?php if (!is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                    <?= form_input([
+                        'name'  => 'closed_amount_bank',
+                        'id'    => 'closed_amount_bank',
+                        'class' => 'form-control input-sm',
+                        'value' => to_currency_no_money($cash_ups_info->closed_amount_bank)
+                    ]) ?>
+                    <?php if (is_right_side_currency_symbol()): ?>
+                        <span class="input-group-addon input-sm"><b><?= esc($config['currency_symbol']) ?></b></span>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <?php if ((float) $cash_ups_info->closed_amount_check !== 0.0): ?>
+        <div class="form-group form-group-sm">
             <?= form_label(lang('Cashups.closed_amount_check'), 'closed_amount_check', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-4">
                 <div class="input-group input-group-sm">
@@ -197,6 +238,9 @@
                 </div>
             </div>
         </div>
+        <?php else: ?>
+            <?= form_input(['type' => 'hidden', 'name' => 'closed_amount_check', 'id' => 'closed_amount_check', 'value' => to_currency_no_money(0)]) ?>
+        <?php endif; ?>
 
         <div class="form-group form-group-sm">
             <?= form_label(lang('Cashups.closed_amount_total'), 'closed_amount_total', ['class' => 'control-label col-xs-3']) ?>
@@ -292,13 +336,15 @@
             language: '<?= current_language_code() ?>'
         });
 
-        $('#open_amount_cash, #transfer_amount_cash, #closed_amount_cash, #closed_amount_due, #closed_amount_card, #closed_amount_check').keyup(function() {
+        $('#open_amount_cash, #transfer_amount_cash, #closed_amount_cash, #closed_amount_due, #closed_amount_card, #closed_amount_ecocash, #closed_amount_bank, #closed_amount_check').keyup(function() {
             $.post("<?= esc("$controller_name/ajax_cashup_total") ?>", {
                     'open_amount_cash': $('#open_amount_cash').val(),
                     'transfer_amount_cash': $('#transfer_amount_cash').val(),
                     'closed_amount_due': $('#closed_amount_due').val(),
                     'closed_amount_cash': $('#closed_amount_cash').val(),
                     'closed_amount_card': $('#closed_amount_card').val(),
+                    'closed_amount_ecocash': $('#closed_amount_ecocash').val(),
+                    'closed_amount_bank': $('#closed_amount_bank').val(),
                     'closed_amount_check': $('#closed_amount_check').val()
                 },
                 function(response) {

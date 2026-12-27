@@ -238,7 +238,6 @@ class Config extends Secure_Controller
         $data['tax_code_options'] = $this->tax_lib->get_tax_code_options();
         $data['tax_category_options'] = $this->tax_lib->get_tax_category_options();
         $data['tax_jurisdiction_options'] = $this->tax_lib->get_tax_jurisdiction_options();
-        $data['show_office_group'] = $this->module->get_show_office_group();
         $data['currency_code'] = $this->config['currency_code'] ?? '';
         $data['dbVersion'] = mysqli_get_server_info($this->db->getConnection());
 
@@ -391,19 +390,17 @@ class Config extends Secure_Controller
             'image_max_size'                    => $this->request->getPost('image_max_size', FILTER_SANITIZE_NUMBER_INT),
             'image_allowed_types'               => implode(',', $this->request->getPost('image_allowed_types')),
             'gcaptcha_enable'                   => $this->request->getPost('gcaptcha_enable') != null,
-            'gcaptcha_secret_key'               => $this->request->getPost('gcaptcha_secret_key'),
-            'gcaptcha_site_key'                 => $this->request->getPost('gcaptcha_site_key'),
+            'gcaptcha_secret_key'               => $this->request->getPost('gcaptcha_secret_key') ?? $this->config['gcaptcha_secret_key'],
+            'gcaptcha_site_key'                 => $this->request->getPost('gcaptcha_site_key') ?? $this->config['gcaptcha_site_key'],
             'suggestions_first_column'          => $this->validateSuggestionsColumn($this->request->getPost('suggestions_first_column'), 'first'),
             'suggestions_second_column'         => $this->validateSuggestionsColumn($this->request->getPost('suggestions_second_column'), 'other'),
             'suggestions_third_column'          => $this->validateSuggestionsColumn($this->request->getPost('suggestions_third_column'), 'other'),
-            'giftcard_number'                   => $this->request->getPost('giftcard_number'),
+            'giftcard_number'                   => $this->request->getPost('giftcard_number') ?? $this->config['giftcard_number'],
             'derive_sale_quantity'              => $this->request->getPost('derive_sale_quantity') != null,
             'multi_pack_enabled'                => $this->request->getPost('multi_pack_enabled') != null,
             'include_hsn'                       => $this->request->getPost('include_hsn') != null,
             'category_dropdown'                 => $this->request->getPost('category_dropdown') != null
         ];
-
-        $this->module->set_show_office_group($this->request->getPost('show_office_group') != null);
 
         $this->db->transStart();
 
@@ -503,7 +500,7 @@ class Config extends Secure_Controller
             'tax_decimals'               => $this->request->getPost('tax_decimals', FILTER_SANITIZE_NUMBER_INT),
             'quantity_decimals'          => $this->request->getPost('quantity_decimals', FILTER_SANITIZE_NUMBER_INT),
             'country_codes'              => htmlspecialchars($this->request->getPost('country_codes')),
-            'payment_options_order'      => $this->request->getPost('payment_options_order'),
+            'payment_options_order'      => $this->request->getPost('payment_options_order') ?? $this->config['payment_options_order'],
             'payment_reference_code_min' => $this->request->getPost('payment_reference_code_min', FILTER_SANITIZE_NUMBER_INT),
             'payment_reference_code_max' => $this->request->getPost('payment_reference_code_max', FILTER_SANITIZE_NUMBER_INT),
             'date_or_time_format'        => $this->request->getPost('date_or_time_format') != null,
@@ -830,9 +827,9 @@ class Config extends Secure_Controller
             'default_tax_2_name'        => $this->request->getPost('default_tax_2_name'),
             'tax_included'              => $this->request->getPost('tax_included') != null,
             'use_destination_based_tax' => $this->request->getPost('use_destination_based_tax') != null,
-            'default_tax_code'          => $this->request->getPost('default_tax_code'),
-            'default_tax_category'      => $this->request->getPost('default_tax_category'),
-            'default_tax_jurisdiction'  => $this->request->getPost('default_tax_jurisdiction'),
+            'default_tax_code'          => $this->request->getPost('default_tax_code') ?? $this->config['default_tax_code'],
+            'default_tax_category'      => $this->request->getPost('default_tax_category') ?? $this->config['default_tax_category'],
+            'default_tax_jurisdiction'  => $this->request->getPost('default_tax_jurisdiction') ?? $this->config['default_tax_jurisdiction'],
             'tax_id'                    => $this->request->getPost('tax_id', FILTER_SANITIZE_NUMBER_INT)
         ];
 

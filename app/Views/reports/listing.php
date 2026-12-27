@@ -1,18 +1,42 @@
 <?php
+use App\Libraries\Shop_features;
+
 /**
- * @var int   $person_id
  * @var array $permission_ids
- * @var array $grants
  */
 
-$detailed_reports = [
-    'reports_sales'      => 'detailed',
-    'reports_receivings' => 'detailed',
-    'reports_customers'  => 'specific',
-    'reports_discounts'  => 'specific',
-    'reports_employees'  => 'specific',
-    'reports_suppliers'  => 'specific',
+// [page, name, permission, page of the same report as a chart]
+$groups = [
+    'sales_reports' => ['shopping-cart', [
+        ['reports/summary_sales', lang('Reports.daily_totals'), 'reports_sales', 'reports/graphical_summary_sales'],
+        ['reports/detailed_sales', lang('Reports.every_sale'), 'reports_sales'],
+        ['reports/summary_items', lang('Reports.items'), 'reports_items', 'reports/graphical_summary_items'],
+        ['reports/summary_categories', lang('Reports.categories'), 'reports_categories', 'reports/graphical_summary_categories'],
+        ['reports/summary_employees', lang('Reports.employees'), 'reports_employees', 'reports/graphical_summary_employees'],
+        ['reports/summary_customers', lang('Reports.customers'), 'reports_customers', 'reports/graphical_summary_customers'],
+        ['reports/specific_customers', lang('Reports.one_customer'), 'reports_customers'],
+    ]],
+    'money_reports' => ['usd', [
+        ['reports/summary_payments', lang('Reports.payments'), 'reports_payments', 'reports/graphical_summary_payments'],
+        ['reports/summary_expenses_categories', lang('Reports.expenses'), 'reports_expenses_categories', 'reports/graphical_summary_expenses_categories'],
+        ['reports/summary_taxes', lang('Reports.vat'), 'reports_taxes', 'reports/graphical_summary_taxes'],
+    ]],
+    'inventory_reports' => ['book', [
+        ['reports/inventory_low', lang('Reports.inventory_low'), 'reports_inventory'],
+        ['reports/inventory_summary', lang('Reports.inventory_summary'), 'reports_inventory'],
+        ['reports/stock_take', lang('Reports.stock_take'), 'reports_inventory'],
+        ['reports/detailed_receivings', lang('Reports.receivings'), 'reports_receivings'],
+        ['reports/summary_suppliers', lang('Reports.suppliers'), 'reports_suppliers', 'reports/graphical_summary_suppliers'],
+    ]],
 ];
+
+if (Shop_features::destinationTax()) {
+    $groups['money_reports'][1][] = ['reports/summary_sales_taxes', lang('Reports.sales_taxes'), 'reports_sales_taxes'];
+}
+
+if (in_array('branches', $permission_ids, true)) {
+    $groups['sales_reports'][1][] = ['branches/reports', lang('Reports.all_branches'), 'branches'];
+}
 ?>
 
 <?= view('partial/header') ?>
@@ -28,79 +52,29 @@ if (isset($error)) {
 ?>
 
 <div class="row">
-    <div class="col-md-4">
-        <div class="panel panel-primary">
-            <div class="panel-heading">
-                <h3 class="panel-title"><span class="glyphicon glyphicon-stats">&nbsp;</span><?= lang('Reports.graphical_reports') ?></h3>
-            </div>
-            <div class="list-group">
-                <?php foreach ($permission_ids as $permission_id) {
-                    if (can_show_report($permission_id, ['inventory', 'receiving'])) {
-                        $link = get_report_link($permission_id, 'graphical_summary');
-                ?>
-                        <a class="list-group-item" href="<?= $link['path'] ?>"><?= esc($link['label']) ?></a>
-                <?php
-                    }
-                }
-                ?>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="panel panel-primary">
-            <div class="panel-heading">
-                <h3 class="panel-title"><span class="glyphicon glyphicon-list">&nbsp;</span><?= lang('Reports.summary_reports') ?></h3>
-            </div>
-            <div class="list-group">
-                <?php foreach ($permission_ids as $permission_id) {
-                    if (can_show_report($permission_id, ['inventory', 'receiving'])) {
-                        $link = get_report_link($permission_id, 'summary');
-                ?>
-                        <a class="list-group-item" href="<?= $link['path'] ?>"><?= esc($link['label']) ?></a>
-                <?php
-                    }
-                }
-                ?>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="panel panel-primary">
-            <div class="panel-heading">
-                <h3 class="panel-title"><span class="glyphicon glyphicon-list-alt">&nbsp;</span><?= lang('Reports.detailed_reports') ?></h3>
-            </div>
-            <div class="list-group">
-                <?php foreach ($detailed_reports as $report_name => $prefix) {
-                    if (in_array($report_name, $permission_ids, true)) {
-                        $link = get_report_link($report_name, $prefix);
-                ?>
-                        <a class="list-group-item" href="<?= $link['path'] ?>"><?= esc($link['label']) ?></a>
-                <?php
-                    }
-                }
-                ?>
-            </div>
-        </div>
-
-        <?php if (in_array('reports_inventory', $permission_ids, true)) { ?>
+    <?php foreach ($groups as $title => [$icon, $reports]) { ?>
+        <?php $reports = array_filter($reports, static fn (array $report): bool => in_array($report[2], $permission_ids, true)); ?>
+        <?php if ($reports === []) {
+            continue;
+        } ?>
+        <div class="col-md-4">
             <div class="panel panel-primary">
                 <div class="panel-heading">
-                    <h3 class="panel-title"><span class="glyphicon glyphicon-book">&nbsp;</span><?= lang('Reports.inventory_reports') ?></h3>
+                    <h3 class="panel-title"><span class="glyphicon glyphicon-<?= $icon ?>">&nbsp;</span><?= lang("Reports.{$title}") ?></h3>
                 </div>
-                <div class="list-group">
-                    <?php
-                    $inventory_low_report = get_report_link('reports_inventory_low');
-                    $inventory_summary_report = get_report_link('reports_inventory_summary');
-                    ?>
-                    <a class="list-group-item" href="<?= $inventory_low_report['path'] ?>"><?= esc($inventory_low_report['label']) ?></a>
-                    <a class="list-group-item" href="<?= $inventory_summary_report['path'] ?>"><?= esc($inventory_summary_report['label']) ?></a>
-                    <a class="list-group-item" href="<?= site_url('reports/stock_take') ?>"><?= lang('Reports.stock_take') ?> - <?= lang('Reports.stock_take_sheet') ?></a>
-                </div>
+                <ul class="list-group report-list">
+                    <?php foreach ($reports as $report) { ?>
+                        <li class="list-group-item">
+                            <a href="<?= site_url($report[0]) ?>"><?= esc($report[1]) ?></a>
+                            <?php if (isset($report[3])) { ?>
+                                <a class="report-chart" href="<?= site_url($report[3]) ?>" title="<?= esc($report[1], 'attr') ?>"><span class="glyphicon glyphicon-stats"></span> <?= lang('Reports.chart') ?></a>
+                            <?php } ?>
+                        </li>
+                    <?php } ?>
+                </ul>
             </div>
-        <?php } ?>
-    </div>
+        </div>
+    <?php } ?>
 </div>
 
 <?= view('partial/footer') ?>

@@ -32,9 +32,9 @@ class Expenses extends Secure_Controller
         $data['filters'] = [
             'only_cash'   => lang('Expenses.cash_filter'),
             'only_due'    => lang('Expenses.due_filter'),
-            'only_check'  => lang('Expenses.check_filter'),
-            'only_credit' => lang('Expenses.credit_filter'),
-            'only_debit'  => lang('Expenses.debit_filter'),
+            'only_ecocash'       => lang('Sales.ecocash'),
+            'only_card'          => lang('Sales.card'),
+            'only_bank_transfer' => lang('Sales.bank_transfer'),
             'is_deleted'  => lang('Expenses.is_deleted')
         ];
 
@@ -133,7 +133,7 @@ class Expenses extends Secure_Controller
         }
 
         // Don't allow gift card to be a payment option in a sale transaction edit because it's a complex change
-        $data['payment_options'] = $this->expense->get_payment_options();
+        $data['payment_options'] = keep_payment_types($this->expense->get_payment_options(), [$data['expenses_info']->payment_type ?? '']);
 
         return view("expenses/form", $data);
     }

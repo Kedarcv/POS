@@ -14,8 +14,8 @@
     #overall_sale { width: 100%; margin-top: 12px; position: static; }
 }
 
-/* Full screen: only the sale is left on the screen. */
-.till-fullscreen .topbar, .till-fullscreen .navbar, .till-fullscreen #footer { display: none; }
+/* Full screen: the sale gets the whole width. The menu always stays. */
+.till-fullscreen #footer { display: none; }
 .till-fullscreen .wrapper > .container { width: 100%; padding: 12px 24px; }
 
 #select_customer { text-align: left; margin-bottom: 4px; }

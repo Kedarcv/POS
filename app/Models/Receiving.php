@@ -284,15 +284,7 @@ class Receiving extends Model
      */
     public function get_payment_options(): array
     {
-        return [
-            lang('Sales.cash') => lang('Sales.cash'),
-            lang('Sales.check') => lang('Sales.check'),
-            lang('Sales.debit') => lang('Sales.debit'),
-            lang('Sales.credit') => lang('Sales.credit'),
-            lang('Sales.due') => lang('Sales.due'),
-            lang('Sales.bank_transfer') => lang('Sales.bank_transfer'),
-            lang('Sales.wallet') => lang('Sales.wallet')
-        ];
+        return array_diff(get_payment_options(), [lang('Sales.layby')]);
     }
 
     /**

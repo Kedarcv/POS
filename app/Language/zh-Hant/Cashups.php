@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "更新提現",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

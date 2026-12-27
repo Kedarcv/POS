@@ -156,7 +156,8 @@ function get_timezones(): array
         'Asia/Beirut'                    => '(GMT+02:00) Beirut',
         'Africa/Cairo'                   => '(GMT+02:00) Cairo',
         'Asia/Gaza'                      => '(GMT+02:00) Gaza',
-        'Africa/Blantyre'                => '(GMT+02:00) Harare, Pretoria',
+        'Africa/Harare'                  => '(GMT+02:00) Harare, Bulawayo',
+        'Africa/Blantyre'                => '(GMT+02:00) Blantyre, Pretoria',
         'Asia/Jerusalem'                 => '(GMT+02:00) Jerusalem',
         'Europe/Minsk'                   => '(GMT+02:00) Minsk',
         'Asia/Damascus'                  => '(GMT+02:00) Syria',
@@ -235,50 +236,24 @@ function get_timeformats(): array
  */
 function get_payment_options(): array
 {
-    $payments = [];
-    $config   = config(OSPOS::class)->settings;
+    $types = array_map(static fn (string $key): string => lang('Sales.' . $key), ['cash', 'ecocash', 'card', 'bank_transfer', 'pesepay', 'due', 'layby']);
 
-    // TODO: This needs to be switched to a switch statement
-    if ($config['payment_options_order'] === 'debitcreditcash') {    // TODO: ===
-        $payments[lang('Sales.debit')]  = lang('Sales.debit');
-        $payments[lang('Sales.credit')] = lang('Sales.credit');
-        $payments[lang('Sales.cash')]   = lang('Sales.cash');
-    } elseif ($config['payment_options_order'] === 'debitcashcredit') {    // TODO: ===
-        $payments[lang('Sales.debit')]  = lang('Sales.debit');
-        $payments[lang('Sales.cash')]   = lang('Sales.cash');
-        $payments[lang('Sales.credit')] = lang('Sales.credit');
-    } elseif ($config['payment_options_order'] === 'creditdebitcash') {    // TODO: ===
-        $payments[lang('Sales.credit')] = lang('Sales.credit');
-        $payments[lang('Sales.debit')]  = lang('Sales.debit');
-        $payments[lang('Sales.cash')]   = lang('Sales.cash');
-    } elseif ($config['payment_options_order'] === 'creditcashdebit') {    // TODO: ===
-        $payments[lang('Sales.credit')] = lang('Sales.credit');
-        $payments[lang('Sales.cash')]   = lang('Sales.cash');
-        $payments[lang('Sales.debit')]  = lang('Sales.debit');
-    } else { // Default: if ($config['payment_options_order == 'cashdebitcredit')
-        $payments[lang('Sales.cash')]   = lang('Sales.cash');
-        $payments[lang('Sales.debit')]  = lang('Sales.debit');
-        $payments[lang('Sales.credit')] = lang('Sales.credit');
+    return array_combine($types, $types);
+}
+
+/**
+ * Adds payment types an old record already has (cheque, debit card, wallet) to
+ * a list, so that opening and saving it does not change how it was paid.
+ */
+function keep_payment_types(array $options, array $used): array
+{
+    foreach ($used as $type) {
+        if ((string) $type !== '' && ! in_array($type, $options, true)) {
+            $options[$type] = $type;
+        }
     }
 
-    $payments[lang('Sales.due')]   = lang('Sales.due');
-    $payments[lang('Sales.check')] = lang('Sales.check');
-
-    // If India (list of country codes include India) then include Unified Payment Interface
-    if (stripos($config['country_codes'], 'IN') !== false) {
-        $payments[lang('Sales.upi')] = lang('Sales.upi');
-    }
-
-    $payments[lang('Sales.bank_transfer')] = lang('Sales.bank_transfer');
-    $payments[lang('Sales.wallet')]        = lang('Sales.wallet');
-
-    // BeamLink payment methods
-    $payments[lang('Sales.pesepay')] = lang('Sales.pesepay');
-    $payments[lang('Sales.ecocash')] = lang('Sales.ecocash');
-    $payments[lang('Sales.card')]    = lang('Sales.card');
-    $payments[lang('Sales.layby')]   = lang('Sales.layby');
-
-    return $payments;
+    return $options;
 }
 
 /**

@@ -1,7 +1,7 @@
 <?php
 /**
  * @var object $user_info
- * @var array $allowed_modules
+ * @var array $menu
  * @var CodeIgniter\HTTP\IncomingRequest $request
  * @var array $config
  */
@@ -40,7 +40,7 @@ $request = Services::request();
         <link rel="stylesheet" href="resources/css/bootstrap-4875cf7b0d.autocomplete.css">
         <link rel="stylesheet" href="resources/css/invoice-a99a4dfac3.css">
         <link rel="stylesheet" href="resources/css/ospos_print-bf10c1438b.css">
-        <link rel="stylesheet" href="resources/css/ospos-d0b91fdf8f.css">
+        <link rel="stylesheet" href="resources/css/ospos-1e044145f3.css">
         <link rel="stylesheet" href="resources/css/popupbox-57d45cb822.css">
         <link rel="stylesheet" href="resources/css/receipt-732a87b671.css">
         <link rel="stylesheet" href="resources/css/register-e88ac141ce.css">
@@ -84,7 +84,7 @@ $request = Services::request();
         <!-- endinject -->
     <?php else : ?>
         <!--inject:prod:css -->
-        <link rel="stylesheet" href="resources/opensourcepos-18b6170ba0.min.css">
+        <link rel="stylesheet" href="resources/opensourcepos-99915967d2.min.css">
         <!-- endinject -->
 
         <!-- Tweaks to the UI for a particular theme should drop here  -->
@@ -182,13 +182,31 @@ $request = Services::request();
 
                 <div class="navbar-collapse collapse">
                     <ul class="nav navbar-nav navbar-right">
-                        <?php foreach ($allowed_modules as $module): ?>
-                            <li class="<?= $module->module_id == $request->getUri()->getSegment(1) ? 'active' : '' ?>">
-                                <a href="<?= base_url($module->module_id) ?>" title="<?= lang("Module.$module->module_id") ?>" class="menu-icon">
-                                    <img src="<?= base_url("images/menubar/$module->module_id.svg") ?>" style="border: none;" alt="Module Icon"><br>
-                                    <?= lang('Module.' . $module->module_id) ?>
-                                </a>
-                            </li>
+                        <?php $current_page = $request->getUri()->getSegment(1); ?>
+                        <?php foreach ($menu ?? [] as $group): ?>
+                            <?php $is_open = in_array($current_page, $group['items'], true); ?>
+                            <?php if (count($group['items']) === 1): ?>
+                                <li class="<?= $is_open ? 'active' : '' ?>">
+                                    <a href="<?= base_url($group['items'][0]) ?>" class="menu-icon">
+                                        <img src="<?= base_url("images/menubar/{$group['icon']}.svg") ?>" alt=""><br>
+                                        <?= lang($group['label']) ?>
+                                    </a>
+                                </li>
+                            <?php else: ?>
+                                <li class="dropdown <?= $is_open ? 'active' : '' ?>">
+                                    <a href="#" class="menu-icon dropdown-toggle" data-toggle="dropdown" role="button" aria-haspopup="true" aria-expanded="false">
+                                        <img src="<?= base_url("images/menubar/{$group['icon']}.svg") ?>" alt=""><br>
+                                        <?= lang($group['label']) ?> <span class="caret"></span>
+                                    </a>
+                                    <ul class="dropdown-menu">
+                                        <?php foreach ($group['items'] as $page): ?>
+                                            <li class="<?= $page === $current_page ? 'active' : '' ?>">
+                                                <a href="<?= base_url($page) ?>"><img src="<?= base_url("images/menubar/{$page}.svg") ?>" alt=""> <?= lang("Module.{$page}") ?></a>
+                                            </li>
+                                        <?php endforeach; ?>
+                                    </ul>
+                                </li>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </ul>
                 </div>
