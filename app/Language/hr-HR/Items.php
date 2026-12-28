@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC baza",
     "update"                             => "Ažuriraj artikl",
     "use_inventory_menu"                 => "Koristi inv. meni",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

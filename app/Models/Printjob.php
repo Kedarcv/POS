@@ -16,6 +16,9 @@ class Printjob extends Model
 
     /** Jobs nobody has to work on any more. */
     public const CLOSED_STATUSES = ['collected', 'cancelled'];
+
+    /** The print shop's part is done. */
+    public const FINISHED_STATUSES = ['ready', 'collected'];
     public const JOB_TYPES = [
         'banner', 'brochure', 'business_card', 'branded_merch',
         'large_format', 'sticker', 'poster', 'flyer', 'booklet', 'other',
@@ -50,6 +53,7 @@ class Printjob extends Model
         'process_id', 'area_m2', 'coverage_pct', 'sheets', 'est_ink_ml', 'est_ink_cost', 'ink_posted',
         'substrate_m2', 'substrate_cost', 'overhead_cost', 'spoilage_cost', 'est_total_cost',
         'sale_id', 'priority', 'sent_by', 'accepted_by', 'accepted_at', 'erp_dirty',
+        'difficulty', 'difficulty_by',
     ];
     protected $useTimestamps = true;
     protected $dateFormat    = 'datetime';
@@ -189,6 +193,37 @@ class Printjob extends Model
             ->findAll();
     }
 
+    /**
+     * Jobs finished in a period plus everything being worked on now, with the
+     * person each one counts for.
+     *
+     * @return list<object>
+     */
+    public function getWorkDone(string $from, string $to, ?int $workerId = null): array
+    {
+        $worker  = 'COALESCE(NULLIF(j.assigned_to, 0), j.accepted_by, 0)';
+        $builder = $this->db->table($this->table . ' AS j')
+            ->select("j.id, j.job_number, j.job_type, j.quantity, j.machine, j.notes, j.status, j.deadline, j.accepted_at, j.completed_at, j.difficulty, j.difficulty_by, {$worker} AS worker_id, CONCAT(p.first_name, ' ', p.last_name) AS worker_name", false)
+            ->join($this->db->prefixTable('people') . ' AS p', "p.person_id = {$worker}", 'left', false)
+            ->groupStart()
+            ->groupStart()
+            ->whereIn('j.status', self::FINISHED_STATUSES)
+            ->where('j.completed_at >=', $from . ' 00:00:00')
+            ->where('j.completed_at <=', $to . ' 23:59:59')
+            ->groupEnd()
+            ->orGroupStart()
+            ->whereNotIn('j.status', [...self::FINISHED_STATUSES, 'cancelled'])
+            ->where("{$worker} > 0", null, false)
+            ->groupEnd()
+            ->groupEnd();
+
+        if ($workerId !== null) {
+            $builder->where($worker . ' = ' . $workerId, null, false);
+        }
+
+        return $builder->orderBy('j.completed_at', 'DESC')->orderBy('j.id', 'DESC')->get()->getResult();
+    }
+
     public function getAssignedCount(int $employeeId): int
     {
         return $this->where('assigned_to', $employeeId)
@@ -199,7 +234,10 @@ class Printjob extends Model
     public function updateStatus(int $id, string $newStatus): bool
     {
         $update = ['status' => $newStatus];
-        if (in_array($newStatus, ['ready', 'collected'], true)) {
+        // Collection comes later, sometimes days later: the job was finished when it was ready.
+        $job          = $newStatus === 'collected' ? $this->find($id) : null;
+        $alreadyTimed = $job !== null && $job->status === 'ready' && $job->completed_at !== null;
+        if (in_array($newStatus, self::FINISHED_STATUSES, true) && ! $alreadyTimed) {
             $update['completed_at'] = date('Y-m-d H:i:s');
         }
         if ($newStatus === 'approved') {
@@ -251,6 +289,9 @@ class Printjob extends Model
             }
             if ($status !== null && $status !== $existing->status) {
                 $changes['status'] = $status;
+                if (in_array($status, self::FINISHED_STATUSES, true) && ! in_array($existing->status, self::FINISHED_STATUSES, true)) {
+                    $changes['completed_at'] = date('Y-m-d H:i:s');
+                }
             }
             if (isset($remote['total_cost']) && (float) $remote['total_cost'] !== (float) $existing->total_cost) {
                 $changes['total_cost'] = (float) $remote['total_cost'];

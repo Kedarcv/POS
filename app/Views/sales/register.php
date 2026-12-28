@@ -72,6 +72,11 @@ helper('url');
         <div id="print_strip_counts" aria-live="polite"></div>
         <?php if ($print_jobs_on_sale > 0) { ?><span class="label label-info"><?= lang('Sales.print_queue') ?>: <?= $print_jobs_on_sale ?></span><?php } ?>
         <button type="button" class="btn btn-default btn-sm" data-toggle="modal" data-target="#print_queue_modal"><?= lang('Sales.print_queue') ?></button>
+        <?php if ($mode === 'return') { ?>
+            <button type="button" class="btn btn-primary btn-sm switch-mode" data-mode="sale"><span class="glyphicon glyphicon-shopping-cart"></span> <?= lang('Sales.return_stop') ?></button>
+        <?php } else { ?>
+            <button type="button" class="btn btn-default btn-sm switch-mode" data-mode="return"><span class="glyphicon glyphicon-repeat"></span> <?= lang('Sales.return_goods') ?></button>
+        <?php } ?>
         <button type="button" class="btn btn-default btn-sm" id="full_screen_button" aria-pressed="false"><span class="glyphicon glyphicon-fullscreen"></span> <?= lang('Sales.full_screen') ?></button>
     </div>
 
@@ -126,6 +131,10 @@ helper('url');
     <?= form_close() ?>
 
     <?php $tabindex = 0; ?>
+
+    <?php if ($mode === 'return') {
+        echo view('sales/return_panel');
+    } ?>
 
     <?= form_open("$controller_name/add", ['id' => 'add_item_form', 'class' => 'form-horizontal panel panel-default']) ?>
         <div class="panel-body form-group">
@@ -204,6 +213,18 @@ helper('url');
                                     <br>
                                     <?php if ($item['stock_type'] == '0'): echo '[' . to_quantity_decimals($item['in_stock']) . ' in ' . esc($item['stock_name']) . ']';
                                     endif; ?>
+                                    <?php if ($mode === 'return' && $item['stock_type'] == '0') { ?>
+                                        <br>
+                                        <button type="button" class="btn btn-xs restock-line <?= ($item['restock'] ?? true) ? 'btn-success' : 'btn-danger' ?>" data-line="<?= (int) $line ?>" data-restock="<?= ($item['restock'] ?? true) ? '0' : '1' ?>" title="<?= esc(lang('Sales.return_change'), 'attr') ?>">
+                                            <?= lang(($item['restock'] ?? true) ? 'Sales.return_to_shelf' : 'Sales.return_damaged') ?>
+                                        </button>
+                                    <?php } ?>
+                                    <?php if (!empty($fiscal_on)) { ?>
+                                        <br>
+                                        <button type="button" class="btn btn-xs fiscal-line <?= ($item['fiscal'] ?? true) ? 'btn-success' : 'btn-warning' ?>" data-line="<?= (int) $line ?>" data-fiscal="<?= ($item['fiscal'] ?? true) ? '0' : '1' ?>" title="<?= esc(lang('Sales.fiscal_change'), 'attr') ?>" <?= empty($fiscal_locked) ? '' : 'disabled' ?>>
+                                            <?= lang(($item['fiscal'] ?? true) ? 'Sales.fiscal_line_on' : 'Sales.fiscal_line_off') ?>
+                                        </button>
+                                    <?php } ?>
                                 </td>
                             <?php } ?>
 
@@ -523,6 +544,29 @@ helper('url');
             e.preventDefault(); // otherwise the anchor's own GET href fires too, and deleteItem is POST-only
             const item_id = $(this).data('item-id');
             $.post("<?= site_url('sales/deleteItem/'); ?>" + item_id, redirect);
+        });
+
+        $(".switch-mode").click(function() {
+            $("#mode_form select[name='mode']").val($(this).data('mode'));
+            $("#mode_form").submit();
+        });
+
+        $(".restock-line").click(function() {
+            $.post("<?= site_url('sales/setRestock/') ?>" + $(this).data('line'), { restock: $(this).data('restock') }, redirect);
+        });
+
+        $("#return_reason").change(function() {
+            $.post("<?= site_url('sales/setReturn') ?>", { reason: this.value, note: $("#return_note").val() }, redirect);
+        });
+
+        $("#return_note").change(function() {
+            if ($("#return_reason").val()) {
+                $.post("<?= site_url('sales/setReturn') ?>", { reason: $("#return_reason").val(), note: this.value });
+            }
+        });
+
+        $(".fiscal-line").click(function() {
+            $.post("<?= site_url('sales/setFiscal/') ?>" + $(this).data('line'), { fiscal: $(this).data('fiscal') }, redirect);
         });
 
         $("input[name='item_number']").change(function() {

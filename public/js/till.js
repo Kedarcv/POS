@@ -69,7 +69,7 @@
             $('#layby_field').prop('hidden', !is('layby')).find('input, select').prop('disabled', !is('layby'));
             $('#ecocash_field').prop('hidden', !is('ecocash'));
             $('#amount_field').prop('hidden', byPoints);
-            $('#amount_tendered_label').text(byCard ? L.giftcard_number : is('cash') ? L.amount_received : L.amount_due);
+            $('#amount_tendered_label').text(byCard ? L.giftcard_number : due() < 0 ? L.return_amount : is('cash') ? L.amount_received : L.amount_due);
             $amount.val(byCard ? '' : toInput(due())).prop('readonly', is('layby') || byPoints);
             $('#sale_amount_due').text(money(due()));
 

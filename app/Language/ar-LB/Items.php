@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC قاعدة بيانات",
     "update"                             => "تحديث بيانات صنف",
     "use_inventory_menu"                 => "استخدام تحديث المخزن",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

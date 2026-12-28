@@ -10,12 +10,17 @@ $routes->setDefaultController('Login');
 $routes->get('/', 'Login::index');
 $routes->get('login', 'Login::index');
 $routes->post('login', 'Login::index');
+$routes->get('login/forgot', 'Login::forgot');
+$routes->post('login/send_code', 'Login::sendCode');
+$routes->post('login/reset_password', 'Login::resetPassword');
 $routes->post('migrate', 'Login::migrate');
 
 $routes->get('dashboard', 'Dashboard::index');
 $routes->get('admin_data', 'Admin_data::getIndex');
 $routes->post('admin_data/import', 'Admin_data::postImport');
 $routes->post('admin_data/clear_operational', 'Admin_data::postClearOperational');
+$routes->post('admin_data/checkStock', 'Admin_data::postCheckStock');
+$routes->post('admin_data/replaceStock', 'Admin_data::postReplaceStock');
 
 // Secure_Controller redirects denied users to no_access/<module_id>/<submodule_id>
 // (no literal "index" segment, and the method is getIndex — these must match exactly).
@@ -37,6 +42,9 @@ $routes->add('reports/inventory_(:any)/(:any)', 'Reports::Inventory_$1/$2');
 $routes->add('reports/inventory_low', 'Reports::inventory_low');
 $routes->add('reports/inventory_summary', 'Reports::inventory_summary_input');
 $routes->add('reports/inventory_summary/(:any)/(:any)/(:any)', 'Reports::inventory_summary/$1/$2/$3');
+$routes->add('reports/end_of_day', 'Reports::end_of_day');
+// "add", not "get": a GET route here would switch off automatic routing for all of Reports.
+$routes->add('reports/returned_goods', 'Reports::returned_goods');
 $routes->add('reports/stock_take', 'Reports::stock_take_input');
 $routes->add('reports/stock_take_sheet', 'Reports::stock_take');
 $routes->add('reports/stock_take_export', 'Reports::stock_take_export');
@@ -67,6 +75,8 @@ $routes->post('printjobs/assign/(:num)', 'Printjobs::assign/$1');
 $routes->post('printjobs/accept/(:num)', 'Printjobs::accept/$1');
 $routes->get('printjobs/incoming', 'Printjobs::incoming');
 $routes->get('printjobs/history', 'Printjobs::history');
+$routes->get('printjobs/performance', 'Printjobs::performance');
+$routes->post('printjobs/difficulty/(:num)', 'Printjobs::difficulty/$1');
 $routes->post('printjobs/add_material_usage/(:num)', 'Printjobs::addMaterialUsage/$1');
 $routes->post('printjobs/delete/(:num)', 'Printjobs::delete/$1');
 $routes->post('printjobs/upload_file/(:num)', 'Printjobs::postUploadFile/$1');
@@ -133,12 +143,13 @@ $routes->post('leave/delete/(:num)', 'Leave::postDelete/$1');
 // ═══════════════════════════════════════════════
 $routes->get('zimra', 'Zimra::getIndex');
 $routes->post('zimra/save_settings', 'Zimra::postSaveSettings');
-$routes->post('zimra/save_tax_map', 'Zimra::postSaveTaxMap');
 $routes->post('zimra/register_device', 'Zimra::postRegisterDevice');
+$routes->post('zimra/use_certificate', 'Zimra::postUseCertificate');
+$routes->post('zimra/refresh', 'Zimra::postRefresh');
 $routes->post('zimra/open_day', 'Zimra::postOpenDay');
 $routes->post('zimra/close_day', 'Zimra::postCloseDay');
 $routes->post('zimra/retry_pending', 'Zimra::postRetryPending');
-$routes->get('zimra/fetch_config', 'Zimra::getFetchConfig');
+$routes->post('zimra/original_sale', 'Zimra::postOriginalSale');
 
 // ═══════════════════════════════════════════════
 // LAYBY / INSTALLMENT MODULE
@@ -198,6 +209,10 @@ $routes->post('sales/addPayment', 'Sales::postAddPayment');
 $routes->post('sales/deletePayment/(:any)', 'Sales::getDeletePayment/$1');
 $routes->post('sales/add', 'Sales::postAdd');
 $routes->post('sales/editItem/(:any)', 'Sales::postEditItem/$1');
+$routes->post('sales/setFiscal/(:num)', 'Sales::postSetFiscal/$1');
+$routes->post('sales/returnFrom', 'Sales::postReturnFrom');
+$routes->post('sales/setReturn', 'Sales::postSetReturn');
+$routes->post('sales/setRestock/(:num)', 'Sales::postSetRestock/$1');
 $routes->post('sales/deleteItem/(:any)', 'Sales::getDeleteItem/$1');
 $routes->post('sales/removeCustomer', 'Sales::getRemoveCustomer');
 $routes->post('sales/complete', 'Sales::postComplete');

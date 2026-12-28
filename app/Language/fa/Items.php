@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "بانک اطلاعات بارکد",
     "update"                             => "به روز کردن مورد",
     "use_inventory_menu"                 => "استفاده از فهرست موجودی",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

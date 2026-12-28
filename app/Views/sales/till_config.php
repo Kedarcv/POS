@@ -11,7 +11,7 @@ $labels = [];
 
 foreach (['exact_amount', 'amount_received', 'amount_due', 'change_to_give', 'still_to_pay', 'take_payment', 'giftcard_number',
     'ecocash_waiting', 'ecocash_send_prompt', 'ecocash_timeout', 'ecocash_failed', 'must_enter_reference_code',
-    'print_none_open', 'print_ready', 'print_working', 'print_sent', 'print_hand_over', 'print_urgent', 'setup_layby', 'return'] as $key) {
+    'print_none_open', 'print_ready', 'print_working', 'print_sent', 'print_hand_over', 'print_urgent', 'setup_layby', 'return', 'return_amount'] as $key) {
     $labels[$key] = lang('Sales.' . $key);
 }
 $format = new NumberFormatter(config(OSPOS::class)->settings['number_locale'], NumberFormatter::DECIMAL);

@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Base de données des codes à barres",
     "update"                             => "Éditer l'article",
     "use_inventory_menu"                 => "Utiliser le menu inventaire",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

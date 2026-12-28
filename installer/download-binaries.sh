@@ -38,7 +38,16 @@ extract_file() {
     case "$archive" in
         *.tar.gz) tar -xzf "$archive" -C "$dest" --strip-components=1 ;;
         *.tgz) tar -xzf "$archive" -C "$dest" --strip-components=1 ;;
-        *.zip) unzip -q -o "$archive" -d "$dest" ;;
+        *.zip)
+            # GitHub's Windows machines have no unzip. Windows' own tar reads zip files.
+            if command -v unzip >/dev/null 2>&1; then
+                unzip -q -o "$archive" -d "$dest"
+            elif [ -x /c/Windows/System32/tar.exe ]; then
+                /c/Windows/System32/tar.exe -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$dest")"
+            else
+                7z x -y -bso0 -o"$dest" "$archive"
+            fi
+            ;;
         *) error "Unknown archive format: $archive" ;;
     esac
 }

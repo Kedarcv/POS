@@ -168,6 +168,8 @@
                 <?php } ?>
             </table>
 
+            <?= view('partial/zimra_receipt_block', ['zimra' => $zimra ?? null]) ?>
+
             <div id="terms">
                 <div id="sale_return_policy">
                     <h5>

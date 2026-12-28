@@ -97,7 +97,7 @@ $owes_customer = $mode === 'return';
         <?php } ?>
 
         <div class="till-field" id="amount_field">
-            <label for="amount_tendered" id="amount_tendered_label"><?= lang('Sales.amount_received') ?></label>
+            <label for="amount_tendered" id="amount_tendered_label"><?= lang($owes_customer ? 'Sales.return_amount' : 'Sales.amount_received') ?></label>
             <div class="till-amount">
                 <input type="text" inputmode="decimal" name="amount_tendered" id="amount_tendered" class="form-control" value="<?= to_currency_no_money($amount_due) ?>">
                 <button type="button" class="btn btn-default" id="keypad_toggle" aria-expanded="false" aria-controls="keypad" title="Keypad"><span class="glyphicon glyphicon-th"></span></button>

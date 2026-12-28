@@ -14,7 +14,7 @@ use CodeIgniter\Database\BaseConnection;
 class Catalogue
 {
     private const COLUMNS = ['name', 'category', 'item_number', 'description', 'cost_price', 'unit_price', 'reorder_level', 'receiving_quantity',
-        'allow_alt_description', 'is_serialized', 'stock_type', 'item_type', 'qty_per_pack', 'pack_name', 'hsn_code', 'deleted'];
+        'allow_alt_description', 'is_serialized', 'stock_type', 'item_type', 'qty_per_pack', 'pack_name', 'hsn_code', 'fiscal', 'deleted'];
 
     public function __construct(private readonly BaseConnection $db)
     {

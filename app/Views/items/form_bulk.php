@@ -85,6 +85,13 @@
         </div>
 
         <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.fiscal'), 'fiscal', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <?= form_dropdown('fiscal', ['' => lang('Items.do_nothing'), '1' => lang('Items.fiscal_yes'), '0' => lang('Items.fiscal_no')], '', ['id' => 'fiscal', 'class' => 'form-control input-sm']) ?>
+            </div>
+        </div>
+
+        <div class="form-group form-group-sm">
             <?= form_label(lang('Items.tax_1'), 'tax_percent_1', ['class' => 'control-label col-xs-3']) ?>
             <div class="col-xs-4">
                 <?= form_input([

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Commands\ImportStock;
+use App\Libraries\Stock_replacement;
 use App\Libraries\Sync\Sync_settings;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
@@ -24,6 +25,70 @@ class Admin_data extends Secure_Controller
     public function getIndex(): string
     {
         return view('admin_data/index');
+    }
+
+    /**
+     * Reads the old till's files and shows what loading them would do.
+     */
+    public function postCheckStock(): ResponseInterface|string
+    {
+        $paths = [];
+        foreach (['stock' => 'stock.csv', 'groups' => 'sgroup.csv'] as $field => $name) {
+            $file = $this->request->getFile($field);
+            if ($file === null || ! $file->isValid() || $file->getSize() > 20_000_000) {
+                return redirect()->to(base_url('admin_data'))->with('error', "Choose the old till's {$name}.");
+            }
+            $paths[] = $file->getTempName();
+        }
+
+        try {
+            $stock = (new Stock_replacement())->read(...$paths);
+        } catch (Throwable $e) {
+            return redirect()->to(base_url('admin_data'))->with('error', $e->getMessage() . ' Nothing was changed.');
+        }
+        file_put_contents($this->checkedStock(), json_encode($stock['items'], JSON_THROW_ON_ERROR), LOCK_EX);
+
+        return view('admin_data/check_stock', $stock + [
+            'current' => Database::connect()->table('items')->where(['deleted' => 0, 'item_type' => ITEM])->countAllResults(),
+        ]);
+    }
+
+    public function postReplaceStock(): ResponseInterface
+    {
+        $back = redirect()->to(base_url('admin_data'));
+        if ($this->request->getPost('confirmation') !== 'REPLACE STOCK') {
+            return $back->with('error', 'REPLACE STOCK was not typed, so nothing was changed. Choose the files again.');
+        }
+        $vat = trim((string) $this->request->getPost('vat'));
+        if ($vat !== '' && (! is_numeric($vat) || $vat < 0 || $vat > 100)) {
+            return $back->with('error', 'VAT must be a percentage, or empty. Nothing was changed.');
+        }
+        $path = $this->checkedStock();
+        if (! is_file($path) || filemtime($path) < time() - 3600) {
+            return $back->with('error', 'Choose the files again. Nothing was changed.');
+        }
+
+        try {
+            $result = (new Stock_replacement())->replace(
+                json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR),
+                $vat === '' ? null : (float) $vat,
+                $this->request->getPost('retired') !== null,
+                (int) $this->employee->get_logged_in_employee_info()->person_id,
+            );
+        } catch (Throwable $e) {
+            log_message('error', '[Stock replacement] ' . $e->getMessage());
+
+            return $back->with('error', 'The stock could not be replaced: ' . $e->getMessage() . ' Nothing was changed.');
+        }
+        unlink($path);
+
+        return $back->with('success', "The new stock is in: {$result['added']} items added, {$result['updated']} updated and {$result['removed']} old items taken off sale. "
+            . "The stock from before was saved in {$result['backup']}.");
+    }
+
+    private function checkedStock(): string
+    {
+        return WRITEPATH . 'cache/stock-to-load-' . (int) $this->employee->get_logged_in_employee_info()->person_id . '.json';
     }
 
     public function postImport(): ResponseInterface
@@ -66,7 +131,18 @@ class Admin_data extends Secure_Controller
             return redirect()->to(base_url('admin_data'))->with('error', 'This install is part of the branch network, so its data cannot be cleared.');
         }
 
+        // Sale numbers start again after a clear, so a new sale would pick up
+        // the fiscal receipt of an old one. Live receipts are tax records.
+        $fiscal = $db->table('zimra_receipts');
+        if ($fiscal->where('environment', 'production')->whereIn('status', ['ISSUED', 'SUBMITTED'])->countAllResults() > 0) {
+            return redirect()->to(base_url('admin_data'))->with('error', 'This shop has issued fiscal receipts to ZIMRA, so its sales cannot be cleared.');
+        }
+        if ($fiscal->where('status', 'ISSUED')->countAllResults() > 0 || $db->table('zimra_fiscal_days')->where('status !=', 'CLOSED')->countAllResults() > 0) {
+            return redirect()->to(base_url('admin_data'))->with('error', 'Close the ZIMRA fiscal day first.');
+        }
+
         $tables = [
+            'zimra_receipts',
             'sales_payments', 'sales_items_taxes', 'sales_items', 'sales',
             'sales_suspended_payments', 'sales_suspended_items_taxes',
             'sales_suspended_items', 'sales_suspended',

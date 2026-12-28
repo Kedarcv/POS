@@ -36,6 +36,7 @@ class Print_shop
         'cancelled' => 'Cancelled',
     ];
     public const PRIORITIES = ['normal', 'urgent'];
+    public const HARDEST = 10;
 
     private BaseConnection $db;
     private Printjob $jobs;
@@ -64,6 +65,10 @@ class Print_shop
         $input['source']   = $fromTill ? 'till' : ($input['source'] ?? 'pos');
         $input['sent_by']  = $personId;
         $input['served_by'] ??= $personId;
+        if (isset($input['difficulty'])) {
+            $this->assertDifficulty((int) $input['difficulty']);
+            $input['difficulty_by'] = $personId;
+        }
 
         // Numbers are taken one at a time so two tills never issue the same one.
         $this->db->query("SELECT GET_LOCK(CONCAT(DATABASE(), '_print_job_number'), 10)");
@@ -94,9 +99,12 @@ class Print_shop
      * The print shop confirms it has the job. This is what turns the till's
      * indicator from "sent" to "received".
      */
-    public function accept(int $id, int $personId): object
+    public function accept(int $id, int $personId, ?int $difficulty = null): object
     {
         $job = $this->mustFind($id);
+        if ($difficulty !== null) {
+            $this->assertDifficulty($difficulty);
+        }
 
         $this->db->table('print_jobs')
             ->where('id', $id)
@@ -111,6 +119,9 @@ class Print_shop
         }
 
         $this->events->record($job, 'accepted', $personId);
+        if ($difficulty !== null) {
+            $this->setDifficulty($id, $difficulty, $personId);
+        }
         $this->tellSender($job, $personId, 'Print shop received ' . $job->job_number, $this->personName($personId) . ' accepted the job.');
 
         return $this->mustFind($id);
@@ -165,6 +176,28 @@ class Print_shop
         $this->queueErpUpdate($id);
 
         return $job;
+    }
+
+    /**
+     * Say how hard a job is, 1 (easy) to 10. Scores decide who did the most
+     * work, so once a job is finished only a manager can change its score.
+     */
+    public function setDifficulty(int $id, int $difficulty, int $personId, bool $isManager = false): void
+    {
+        $this->assertDifficulty($difficulty);
+
+        $job    = $this->mustFind($id);
+        $before = $job->difficulty === null ? null : (int) $job->difficulty;
+
+        if ($before === $difficulty) {
+            return;
+        }
+        if ($before !== null && ! $isManager && in_array($job->status, Printjob::FINISHED_STATUSES, true)) {
+            throw new DomainException('This job is finished. Only a manager can change its score now.');
+        }
+
+        $this->jobs->update($id, ['difficulty' => $difficulty, 'difficulty_by' => $personId]);
+        $this->events->record($job, 'difficulty', $personId, null, null, $before === null ? "{$difficulty} out of 10" : "{$before} → {$difficulty} out of 10");
     }
 
     public function assign(int $id, int $employeeId, int $personId): void
@@ -257,6 +290,13 @@ class Print_shop
     public function describe(object $job): string
     {
         return $job->quantity . ' × ' . ucwords(str_replace('_', ' ', (string) $job->job_type));
+    }
+
+    private function assertDifficulty(int $difficulty): void
+    {
+        if ($difficulty < 1 || $difficulty > self::HARDEST) {
+            throw new DomainException('Choose a difficulty from 1 to 10.');
+        }
     }
 
     private function mustFind(int $id): object

@@ -153,6 +153,39 @@ The desktop app runs the sync worker itself. **Branches > Connection** shows whe
 - Set the same time zone in every install, under **Settings > Configuration > Localization**. A new install starts on Harare time; one that has already recorded sales keeps the time zone it had.
 - Employees, customers and settings are not copied to other branches.
 
+## ZIMRA fiscal receipts
+
+Every sale and return can get a ZIMRA fiscal receipt with a QR code. It is off until you set it up under **Money > ZIMRA**. You need the **Configuration** permission.
+
+1. Get a device from ZIMRA for **each till**: a device ID, a serial number and an activation key. Two systems must never share a device, because ZIMRA numbers its receipts in one sequence. Ask for a **test** device first.
+2. Set `encryption.key` in `.env` and keep a copy. It protects the device's private key in the database.
+3. Enter the device under **Money > ZIMRA**. The POS creates its own key and gets its certificate from ZIMRA. Going live needs `CI_ENVIRONMENT = production` and typing LIVE.
+4. Give items an **HS code** (4 or 8 digits, 8 for zero-rated and exempt items), or set one default. Check that the VAT rate on your items is one ZIMRA lists for the device.
+5. Switch it on. Keep `php spark sync:worker` running: it sends receipts, retries when there is no internet and closes the fiscal day.
+
+**What gets a fiscal receipt:** everything, until you say otherwise. Untick categories under **Stock > ZIMRA fiscal receipt**, set it on a single item, or press **ZIMRA: yes/no** on a line at the till. Every line left off is listed on the ZIMRA page with the cashier's name.
+
+Ring up returns by scanning the original receipt, because ZIMRA needs to know which sale is being credited. A sale with a fiscal receipt cannot be deleted. For testing without ZIMRA, `ZIMRA_TEST_URL` and `ZIMRA_TEST_CA` point the **test** system at the `zimra-fdms` simulator.
+
+## Forgotten passwords
+
+**Forgot password?** on the login screen works in two ways: a code sent to the person's own email, or an administrator who signs on the same screen. The code needs an SMTP server under **Settings > Configuration > Email** and an email address on the employee.
+
+If the only administrator is locked out and email is not set up, run this on the POS computer, in the application folder:
+
+    php spark admin:reset
+
+It asks for an email address, which also becomes the username, and a new password.
+
+## Moving from Retail Man POS
+
+1. On the day you switch, stop selling on the old till and export its tables, so the quantities are right.
+2. In the POS, open **Settings > Data tools** as an administrator. Choose the export's `stock.csv` and `sgroup.csv`, then press **Check the files**. Nothing changes yet.
+3. Read the list of problems, check the VAT rate, type REPLACE STOCK and confirm. Items that are not in the file are taken off sale; sales, customers and reports stay. The stock from before is saved in `writable/backups`.
+4. Set up ZIMRA after that.
+
+Never put the export in the repository.
+
 ## Cloud install
 
 If you choose DigitalOcean:

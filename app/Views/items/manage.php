@@ -102,6 +102,9 @@ use App\Models\Employee;
         <button id="generate_barcodes" class="btn btn-default btn-sm print_hide" data-href="<?= "$controller_name/generateBarcodes" ?>" title="<?= lang('Items.generate_barcodes') ?>">
             <span class="glyphicon glyphicon-barcode">&nbsp;</span><?= lang('Items.generate_barcodes') ?>
         </button>
+        <a class="btn btn-default btn-sm print_hide" href="<?= site_url('items/fiscal') ?>">
+            <span class="glyphicon glyphicon-qrcode">&nbsp;</span><?= lang('Items.fiscal') ?>
+        </a>
         <?= form_input(['name' => 'daterangepicker', 'class' => 'form-control input-sm', 'id' => 'daterangepicker']) ?>
         <?= form_multiselect('filters[]', $filters, $selected_filters ?? [], [
             'id'                        => 'filters',

@@ -96,7 +96,7 @@ class Sale extends Model
 
         $builder->where('sales.sale_id', $sale_id);
 
-        $builder->groupBy('sales.sale_id, payments.reference_code');
+        $builder->groupBy('sales.sale_id');
         $builder->orderBy('sales.sale_time', 'asc');
 
         return $builder->get();
@@ -539,7 +539,8 @@ class Sale extends Model
         int     $sale_type,
         ?array  $payments,
         ?int    $dinner_table_id,
-        ?array  &$sales_taxes
+        ?array  &$sales_taxes,
+        array   $return = []
     ): int {    // TODO: this method returns the sale_id but the override is expecting it to return a bool. The signature needs to be reworked.  Generally when there are more than 3 maybe 4 parameters, there's a good chance that an object needs to be passed rather than so many params.
         $config = config(OSPOS::class)->settings;
         $attribute = model(Attribute::class);
@@ -565,7 +566,7 @@ class Sale extends Model
             'work_order_number' => $work_order_number,
             'dinner_table_id'   => $dinner_table_id,
             'sale_type'         => $sale_type
-        ];
+        ] + $return;
 
         // Run these queries as a transaction, we want to make sure we do all or nothing
         $this->db->transStart();
@@ -636,18 +637,26 @@ class Sale extends Model
                 'item_cost_price'    => $item_data['cost_price'],
                 'item_unit_price'    => $item_data['price'],
                 'item_location'      => $item_data['item_location'],
-                'print_option'       => $item_data['print_option']
+                'print_option'       => $item_data['print_option'],
+                'fiscal'             => (int) ($item_data['fiscal'] ?? true),
+                'fiscal_by_hand'     => (int) ($item_data['fiscal_by_hand'] ?? false),
+                'restock'            => (int) ($item_data['restock'] ?? true),
             ];
 
             $builder = $this->db->table('sales_items');
             $builder->insert($sales_items_data);
 
             if ($cur_item_info->stock_type == HAS_STOCK && $saleStatus == COMPLETED) {    // TODO: === ?
+                // Goods that came back damaged can't be sold again.
+                $damaged = $item_data['quantity'] < 0 && ! ($item_data['restock'] ?? true);
+
                 // Update stock quantity if item type is a standard stock item and the sale is a standard sale
-                $item_quantity->change_quantity($item_data['item_id'], $item_data['item_location'], -$item_data['quantity']);
+                if (! $damaged) {
+                    $item_quantity->change_quantity($item_data['item_id'], $item_data['item_location'], -$item_data['quantity']);
+                }
 
                 // If an items was deleted but later returned it's restored with this rule
-                if ($item_data['quantity'] < 0) {
+                if ($item_data['quantity'] < 0 && ! $damaged) {
                     $item->undelete($item_data['item_id']);
                 }
 
@@ -663,6 +672,11 @@ class Sale extends Model
                 ];
 
                 $inventory->insert($inv_data, false);
+
+                // The history shows them coming in and going straight out again.
+                if ($damaged) {
+                    $inventory->insert(['trans_comment' => $sale_remarks . ' damaged, not put back', 'trans_inventory' => $item_data['quantity']] + $inv_data, false);
+                }
             }
 
             $attribute->copy_attribute_links($item_data['item_id'], 'sale_id', $saleId);
@@ -811,7 +825,7 @@ class Sale extends Model
             foreach ($items as $item_data) {
                 $cur_item_info = $item->get_info($item_data['item_id']);
 
-                if ($cur_item_info->stock_type == HAS_STOCK) {
+                if ($cur_item_info->stock_type == HAS_STOCK && ($item_data['quantity_purchased'] > 0 || $item_data['restock'])) {
                     // Create query to update inventory tracking
                     $inv_data = [
                         'trans_date'      => date('Y-m-d H:i:s'),
@@ -872,6 +886,8 @@ class Sale extends Model
             discount_type,
             item_location,
             print_option,
+            sales_items.fiscal,
+            fiscal_by_hand,
             ' . $item->get_item_name('name') . ',
             category,
             item_type,
@@ -1095,12 +1111,12 @@ class Sale extends Model
                     SUM(CASE WHEN payments.cash_adjustment = 1 THEN payments.payment_amount ELSE 0 END) AS sale_cash_adjustment,
                     SUM(payments.cash_refund) AS sale_cash_refund,
                     GROUP_CONCAT(CONCAT(payments.payment_type, " ", (payments.payment_amount - payments.cash_refund)) SEPARATOR ", ") AS payment_type,
-                    payments.reference_code AS reference_code
+                    GROUP_CONCAT(NULLIF(payments.reference_code, "") SEPARATOR ", ") AS reference_code
                 FROM ' . $this->db->prefixTable('sales_payments') . ' AS payments
                 INNER JOIN ' . $this->db->prefixTable('sales') . ' AS sales
                     ON sales.sale_id = payments.sale_id
                 WHERE ' . $where . '
-                GROUP BY payments.sale_id, payments.reference_code
+                GROUP BY payments.sale_id
             )';
 
         $this->db->query($sql);

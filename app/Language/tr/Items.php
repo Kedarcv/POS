@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC Veritabanı",
     "update"                             => "Ürün Güncelle",
     "use_inventory_menu"                 => "Stok Menüsünü Kullan",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

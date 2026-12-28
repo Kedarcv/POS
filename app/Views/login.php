@@ -33,7 +33,7 @@ $request = Services::request();
         : $config['theme']);
     ?>
     <link rel="stylesheet" href="resources/bootswatch5/<?= "$theme" ?>/bootstrap.min.css">
-    <link rel="stylesheet" href="css/login.css">
+    <link rel="stylesheet" href="css/login.css?v=<?= filemtime(FCPATH . 'css/login.css') ?>">
     <meta name="theme-color" content="#2c3e50">
 </head>
 
@@ -69,6 +69,10 @@ $request = Services::request();
                         <?php endif; ?>
                     </strong>
                 </div>
+
+                <?php if (session('password_reset')): ?>
+                    <div class="alert alert-success mt-3" role="status"><?= lang('Login.reset_done') ?></div>
+                <?php endif; ?>
 
                 <?php if ($hasErrors): ?>
                     <?php foreach ($validation->getErrors() as $error): ?>
@@ -147,6 +151,9 @@ $request = Services::request();
                         <?php endif; ?>
                     </button>
                 </div>
+                <?php if (!$isNewInstall && $isLatest): ?>
+                    <p class="text-center mt-3 mb-0"><a href="<?= site_url('login/forgot') ?>"><?= lang('Login.forgot') ?></a></p>
+                <?php endif; ?>
                 <?= form_close() ?>
             </section>
         </div>
@@ -174,6 +181,7 @@ $request = Services::request();
         <script src="resources/jquery-2c872dbe60.min.js"></script>
         <!-- endinject -->
     <?php endif; ?>
+    <script src="<?= base_url('js/show-password.js') . '?v=' . filemtime(FCPATH . 'js/show-password.js') ?>" data-show="<?= esc(lang('Login.show_password'), 'attr') ?>" data-hide="<?= esc(lang('Login.hide_password'), 'attr') ?>"></script>
     <script>
         // @noinspection JSInitializingVariableWithUndefined
         const APP_STATE = {

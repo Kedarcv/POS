@@ -47,7 +47,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
 <?php if ($job->status === 'pending' && $job->accepted_at === null): ?>
     <div class="alert alert-warning" style="display:flex;justify-content:space-between;align-items:center;">
         <span>Nobody has accepted this job yet<?= $sender ? '. Sent by ' . esc($sender->first_name . ' ' . $sender->last_name) : '' ?>.</span>
-        <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
+        <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>" data-difficulty="<?= (int) $job->difficulty ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
     </div>
 <?php endif; ?>
 <!-- Status Pipeline -->
@@ -339,6 +339,15 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 <tr><th>Unit Cost</th><td class="text-right"><?= to_currency($job->unit_cost) ?></td></tr>
                 <tr><th>Quantity</th><td class="text-right"><?= (int) $job->quantity ?></td></tr>
             </table>
+        </div>
+
+        <!-- Difficulty -->
+        <div class="panel panel-default">
+            <div class="panel-heading"><strong>Difficulty</strong></div>
+            <div class="panel-body" style="display:flex;justify-content:space-between;align-items:center;">
+                <span><?= $job->difficulty === null ? 'Not scored yet' : '<strong>' . (int) $job->difficulty . ' / 10</strong> ' . \App\Libraries\Print_performance::level((int) $job->difficulty) ?></span>
+                <button type="button" class="btn btn-sm <?= $job->difficulty === null ? 'btn-primary' : 'btn-default' ?> score-job" data-id="<?= (int) $job->id ?>"><?= $job->difficulty === null ? 'Score this job' : 'Change' ?></button>
+            </div>
         </div>
 
         <!-- Assignment -->

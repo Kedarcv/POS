@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "מסד נתונים של הברקוד",
     "update"                             => "עדכן פריט",
     "use_inventory_menu"                 => "השתמש בתפריט מלאי",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

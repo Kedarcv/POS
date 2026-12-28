@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC adatbázis",
     "update"                             => "Termék módosítás",
     "use_inventory_menu"                 => "Készl. menü haszn.",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

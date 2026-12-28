@@ -72,11 +72,11 @@ class Shop_features
     }
 
     /**
-     * Indian HSN product codes.
+     * Product tariff (HS) codes. ZIMRA wants one on every line of a fiscal receipt.
      */
     public static function hsn(): bool
     {
-        return self::isOn('include_hsn');
+        return self::isOn('include_hsn') || (new Zimra_lib())->isRegistered();
     }
 
     /**

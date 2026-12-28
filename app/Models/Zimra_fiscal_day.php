@@ -6,8 +6,10 @@ namespace App\Models;
 
 use CodeIgniter\Model;
 
-// Tracks fiscal days this device has opened with ZIMRA. Day numbers and
-// receipt counters within a day must stay strictly sequential.
+/**
+ * Fiscal days of this device. OPEN and CLOSE_FAILED days can take receipts;
+ * CLOSING means ZIMRA is still checking the totals.
+ */
 class Zimra_fiscal_day extends Model
 {
     protected $table            = 'zimra_fiscal_days';
@@ -15,23 +17,21 @@ class Zimra_fiscal_day extends Model
     protected $useAutoIncrement = true;
     protected $returnType       = 'object';
     protected $allowedFields    = [
-        'fiscal_day_no', 'fiscal_date', 'status', 'last_receipt_counter',
-        'operation_id', 'counters_json', 'opened_at', 'closed_at',
+        'device_id', 'fiscal_day_no', 'fiscal_date', 'status', 'sent', 'last_receipt_counter', 'last_hash',
+        'operation_id', 'counters_json', 'opened_at', 'closed_at', 'close_tried_at',
     ];
     protected $useTimestamps = false;
 
-    public function getOpenDay(): ?object
+    /**
+     * The day that has not been closed yet, if any.
+     */
+    public function current(int $deviceId): ?object
     {
-        return $this->where('status', 'OPEN')->orderBy('fiscal_day_no', 'DESC')->first();
-    }
-
-    public function bumpReceiptCounter(int $dayId, int $counter): bool
-    {
-        return $this->update($dayId, ['last_receipt_counter' => $counter]);
+        return $this->where('device_id', $deviceId)->where('status !=', 'CLOSED')->orderBy('fiscal_day_no', 'DESC')->first();
     }
 
     public function getRecent(int $limit = 20): array
     {
-        return $this->orderBy('fiscal_day_no', 'DESC')->findAll($limit);
+        return $this->orderBy('id', 'DESC')->findAll($limit);
     }
 }

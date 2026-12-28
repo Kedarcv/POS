@@ -8,13 +8,15 @@ use App\Libraries\Background_queue;
 use App\Libraries\Sync\Branch_sync;
 use App\Libraries\Sync\Change_tracker;
 use App\Libraries\Sync\Sync_settings;
+use App\Libraries\Zimra_lib;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Throwable;
 
 /**
  * Runs in the background on every install: sends WhatsApp messages and ERP
- * updates, and keeps branches and head office in step.
+ * updates, sends fiscal receipts to ZIMRA, and keeps branches and head
+ * office in step.
  */
 class SyncWorker extends BaseCommand
 {
@@ -60,6 +62,7 @@ class SyncWorker extends BaseCommand
                 $queue = new Background_queue($db);
                 $queue->beat();
                 $queue->process();
+                (new Zimra_lib())->work();
 
                 if (time() >= $nextSync) {
                     try {

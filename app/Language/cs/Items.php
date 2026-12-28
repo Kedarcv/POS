@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Databáze čárových kódů",
     "update"                             => "Upravit položku",
     "use_inventory_menu"                 => "Použít nabídku Sklad",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

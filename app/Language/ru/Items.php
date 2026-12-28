@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "База данных штрих-кодов",
     "update"                             => "Обновление товара",
     "use_inventory_menu"                 => "Использовать меню запасов",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

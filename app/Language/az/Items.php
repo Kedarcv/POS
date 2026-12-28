@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Barkod Məlumat Bazası",
     "update"                             => "Malı Yenilə",
     "use_inventory_menu"                 => "İnvertizasiya Menyusundan İstifadə Et",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

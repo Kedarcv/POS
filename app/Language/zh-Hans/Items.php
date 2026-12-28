@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC Database",
     "update"                             => "更新產品",
     "use_inventory_menu"                 => "使用庫存清單",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

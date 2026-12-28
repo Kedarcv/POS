@@ -2,8 +2,10 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Fiscal_choice;
 use App\Libraries\Barcode_lib;
 use App\Libraries\Item_lib;
+use App\Libraries\Shop_features;
 use App\Models\Attribute;
 use App\Models\Inventory;
 use App\Models\Item;
@@ -89,6 +91,27 @@ class Items extends Secure_Controller
         $data = array_merge($data, restoreTableFilters($this->request));
 
         return view('items/manage', $data);
+    }
+
+    /**
+     * Choose which categories get a ZIMRA fiscal receipt.
+     *
+     * @noinspection PhpUnused
+     */
+    public function getFiscal(): string
+    {
+        return view('items/fiscal', ['categories' => (new Fiscal_choice())->categories()]);
+    }
+
+    /**
+     * @noinspection PhpUnused
+     */
+    public function postFiscal(): ResponseInterface
+    {
+        $chosen = array_filter((array) $this->request->getPost('categories'), is_string(...));
+        (new Fiscal_choice())->saveCategories(array_values($chosen), (int) $this->employee->get_logged_in_employee_info()->person_id);
+
+        return redirect()->to(site_url('items/fiscal'))->with('success', lang('Items.fiscal_saved'));
     }
 
     /**
@@ -304,7 +327,7 @@ class Items extends Secure_Controller
         $data['allow_temp_item'] = ($data['allow_temp_item'] === 1 && $item_id !== NEW_ENTRY && $item_info->item_type !== ITEM_TEMP) ? 0 : 1;
 
         $use_destination_based_tax = (bool) $this->config['use_destination_based_tax'];
-        $data['include_hsn']       = $this->config['include_hsn'] === '1';
+        $data['include_hsn']       = Shop_features::hsn();
         $data['category_dropdown'] = $this->config['category_dropdown'];
 
         if ($data['category_dropdown'] === '1') {
@@ -654,6 +677,12 @@ class Items extends Secure_Controller
 
         if (! empty($upload_data['orig_name']) && $upload_data['raw_name']) {
             $item_data['pic_filename'] = $upload_data['raw_name'] . '.' . $upload_data['file_ext'];
+        }
+
+        // Empty follows the category.
+        $fiscal = $this->request->getPost('fiscal');
+        if ($fiscal !== null) {
+            $item_data['fiscal'] = in_array($fiscal, ['0', '1'], true) ? (int) $fiscal : null;
         }
 
         $employee_id = $this->employee->get_logged_in_employee_info()->person_id;

@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Streepjescode database",
     "update"                             => "Artikel bijwerken",
     "use_inventory_menu"                 => "Voorraadmenu gebruiken",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

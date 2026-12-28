@@ -8,8 +8,10 @@ use App\Libraries\Shop_features;
 // [page, name, permission, page of the same report as a chart]
 $groups = [
     'sales_reports' => ['shopping-cart', [
+        ['reports/end_of_day', lang('Reports.end_of_day'), 'reports_sales'],
         ['reports/summary_sales', lang('Reports.daily_totals'), 'reports_sales', 'reports/graphical_summary_sales'],
         ['reports/detailed_sales', lang('Reports.every_sale'), 'reports_sales'],
+        ['reports/returned_goods', lang('Reports.returned_goods'), 'reports_sales'],
         ['reports/summary_items', lang('Reports.items'), 'reports_items', 'reports/graphical_summary_items'],
         ['reports/summary_categories', lang('Reports.categories'), 'reports_categories', 'reports/graphical_summary_categories'],
         ['reports/summary_employees', lang('Reports.employees'), 'reports_employees', 'reports/graphical_summary_employees'],
@@ -34,6 +36,9 @@ if (Shop_features::destinationTax()) {
     $groups['money_reports'][1][] = ['reports/summary_sales_taxes', lang('Reports.sales_taxes'), 'reports_sales_taxes'];
 }
 
+if (in_array('printjobs', $permission_ids, true)) {
+    $groups['sales_reports'][1][] = ['printjobs/performance', lang('Reports.print_workers'), 'reports_employees'];
+}
 if (in_array('branches', $permission_ids, true)) {
     $groups['sales_reports'][1][] = ['branches/reports', lang('Reports.all_branches'), 'branches'];
 }

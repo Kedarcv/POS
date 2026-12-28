@@ -44,6 +44,7 @@ $type_labels = [
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;"><i class="glyphicon glyphicon-user"></i> <?= esc($title) ?></h3>
             <div>
+                <a href="<?= base_url('printjobs/performance') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-stats"></i> Performance</a>
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-th-large"></i> All Jobs (Kanban)
                 </a>
@@ -81,6 +82,7 @@ $type_labels = [
                                 &middot; <i class="glyphicon glyphicon-cog"></i> <?= esc($job->machine) ?>
                             <?php endif; ?>
                         </div>
+                        <?= view('printjobs/difficulty_badge', ['job' => $job]) ?>
                         <?php if (!empty($job->notes)): ?>
                             <div style="font-size: 85%; color: #777; margin-bottom: 6px;">
                                 <?= esc(mb_strimwidth($job->notes, 0, 90, '…')) ?>

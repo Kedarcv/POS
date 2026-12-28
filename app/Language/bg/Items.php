@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Barcode Database",
     "update"                             => "Update Item",
     "use_inventory_menu"                 => "Use Inventory Menu",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

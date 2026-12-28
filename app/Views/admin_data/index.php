@@ -6,6 +6,18 @@
         <?php if (session('success')): ?><div class="alert alert-success"><?= esc(session('success')) ?></div><?php endif; ?>
         <?php if (session('error')): ?><div class="alert alert-danger"><?= esc(session('error')) ?></div><?php endif; ?>
 
+        <h4>Replace all stock with the old till's</h4>
+        <p>
+            Unpack the export from Retail Man POS and choose its <strong>stock.csv</strong> and <strong>sgroup.csv</strong>.
+            You see what will happen first. Sales, customers and reports stay.
+        </p>
+        <?= form_open_multipart('admin_data/checkStock', ['class' => 'form-inline']) ?>
+        <label for="stock_csv">stock.csv</label> <input id="stock_csv" type="file" name="stock" accept=".csv" style="display: inline-block;" required>
+        <label for="groups_csv">sgroup.csv</label> <input id="groups_csv" type="file" name="groups" accept=".csv" style="display: inline-block;" required>
+        <button class="btn btn-primary" type="submit">Check the files</button>
+        <?= form_close() ?>
+
+        <hr>
         <?= form_open_multipart('admin_data/import', ['class' => 'form-inline']) ?>
         <label for="stock_file">Import stock Excel file</label>
         <input id="stock_file" type="file" name="stock_file" accept=".xls,.xlsx" required>

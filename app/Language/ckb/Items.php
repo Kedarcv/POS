@@ -119,4 +119,12 @@ return [
     'upc_database' => "داتابەیسی باڕکۆد",
     'update' => "نوێکردنەوەی ئایتم",
     'use_inventory_menu' => "لیستەی جەرد بەکاربهێنە",
+    'fiscal' => '',
+    'fiscal_category' => '',
+    'fiscal_yes' => '',
+    'fiscal_no' => '',
+    'fiscal_items' => '',
+    'fiscal_own' => '',
+    'fiscal_saved' => '',
+    'fiscal_help' => '',
 ];

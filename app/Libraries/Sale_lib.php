@@ -2,6 +2,8 @@
 
 namespace app\Libraries;
 
+use App\Libraries\Fiscal_choice;
+use App\Libraries\Returns;
 use App\Models\Attribute;
 use App\Models\Customer;
 use App\Models\Dinner_table;
@@ -1040,10 +1042,12 @@ class Sale_lib
      * @param int|null $sale_id
      * @param bool $include_deleted
      * @param bool|null $print_option
+     * @param bool|null $fiscal Null follows the item and its category
+     * @param bool $fiscal_by_hand
      * @param bool|null $line
      * @return bool
      */
-    public function add_item(string &$item_id, int $item_location, string $quantity = '1', string &$discount = '0.0', int $discount_type = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kit_price_option = null, ?int $kit_print_option = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null): bool
+    public function add_item(string &$item_id, int $item_location, string $quantity = '1', string &$discount = '0.0', int $discount_type = 0, int $price_mode = PRICE_MODE_STANDARD, ?int $kit_price_option = null, ?int $kit_print_option = null, ?string $price_override = null, ?string $description = null, ?string $serialnumber = null, ?int $sale_id = null, bool $include_deleted = false, ?bool $print_option = null, ?bool $line = null, ?bool $fiscal = null, bool $fiscal_by_hand = false): bool
     {
         $item_info = $this->item->get_info_by_id_or_number($item_id, $include_deleted);
 
@@ -1179,7 +1183,9 @@ class Sale_lib
                     'stock_type'            => $stock_type,
                     'item_type'             => $item_type,
                     'hsn_code'              => $item_info->hsn_code,
-                    'tax_category_id'       => $item_info->tax_category_id
+                    'tax_category_id'       => $item_info->tax_category_id,
+                    'fiscal'                => $fiscal ?? (new Fiscal_choice())->forItem($item_info),
+                    'fiscal_by_hand'        => $fiscal_by_hand,
                 ]
             ];
 
@@ -1296,6 +1302,80 @@ class Sale_lib
     }
 
     /**
+     * The cashier's choice whether a line gets a fiscal receipt. A return of a
+     * known sale has to follow that sale.
+     */
+    public function set_fiscal(int $line, bool $fiscal): bool
+    {
+        $items = $this->get_cart();
+        if (! isset($items[$line]) || $this->session->get('sales_return_of')) {
+            return false;
+        }
+        $items[$line]['fiscal']         = $fiscal;
+        $items[$line]['fiscal_by_hand'] = true;
+        $this->set_cart($items);
+
+        return true;
+    }
+
+    /**
+     * Whether a returned item goes back on the shelf or is damaged.
+     */
+    public function set_restock(int $line, bool $restock): bool
+    {
+        $items = $this->get_cart();
+        if (! isset($items[$line])) {
+            return false;
+        }
+        $items[$line]['restock'] = $restock;
+        $this->set_cart($items);
+
+        return true;
+    }
+
+    /**
+     * Faulty goods start out as damaged; the cashier can still change a line.
+     */
+    public function set_return_reason(string $reason, string $note): void
+    {
+        if ($reason !== $this->session->get('sales_return_reason')) {
+            $items = $this->get_cart();
+
+            foreach ($items as &$item) {
+                $item['restock'] = $reason !== 'faulty';
+            }
+            unset($item);
+            $this->set_cart($items);
+        }
+        $this->session->set(['sales_return_reason' => $reason, 'sales_return_note' => $note]);
+    }
+
+    /**
+     * Selling and returning count in opposite directions. Goods from a
+     * receipt belong to that return only.
+     */
+    public function cross_to(string $mode): void
+    {
+        if (($this->get_mode() === 'return') === ($mode === 'return')) {
+            return;
+        }
+        if ($this->session->get('sales_return_of')) {
+            $this->empty_cart();
+            $this->remove_customer();
+        }
+        $this->clear_return();
+
+        foreach ($this->get_cart() as $line => $item) {
+            $this->edit_item($line, $item['description'], $item['serialnumber'], (string) -$item['quantity'], $item['discount'], $item['discount_type'], $item['price']);
+        }
+    }
+
+    public function clear_return(): void
+    {
+        $this->session->remove(['sales_return_of', 'sales_return_reason', 'sales_return_note']);
+    }
+
+    /**
      * @param int $line
      * @return void
      */
@@ -1326,11 +1406,21 @@ class Sale_lib
         $this->empty_cart();
         $this->remove_customer();
 
+        // Only what has not come back already.
+        $left = array_map(static fn (array $item): float => $item['left'], (new Returns())->left((int) $sale_id));
+
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, -$row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true);
+            $quantity = min((float) $row->quantity_purchased, $left[(int) $row->item_id] ?? 0);
+            if ($quantity < 0.0005) {
+                continue;
+            }
+            $left[(int) $row->item_id] -= $quantity;
+            $this->add_item($row->item_id, $row->item_location, (string) -round($quantity, 3), $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, null, true, fiscal: (bool) $row->fiscal, fiscal_by_hand: (bool) $row->fiscal_by_hand);
         }
 
         $this->set_customer($this->sale->get_customer($sale_id)->person_id);
+        // ZIMRA needs to know which receipt a return belongs to.
+        $this->session->set('sales_return_of', (int) $sale_id);
     }
 
     /**
@@ -1372,7 +1462,7 @@ class Sale_lib
         $this->remove_customer();
 
         foreach ($this->sale->get_sale_items_ordered($sale_id)->getResult() as $row) {
-            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option);
+            $this->add_item($row->item_id, $row->item_location, $row->quantity_purchased, $row->discount, $row->discount_type, PRICE_MODE_STANDARD, null, null, $row->item_unit_price, $row->description, $row->serialnumber, $sale_id, true, $row->print_option, fiscal: (bool) $row->fiscal, fiscal_by_hand: (bool) $row->fiscal_by_hand);
         }
 
         $this->session->set('cash_mode', CASH_MODE_FALSE);
@@ -1416,7 +1506,7 @@ class Sale_lib
      */
     public function get_sale_id(): int
     {
-        return $this->session->get('sale_id');
+        return (int) ($this->session->get('sale_id') ?? NEW_ENTRY);
     }
 
     /**
@@ -1425,6 +1515,7 @@ class Sale_lib
     public function clear_all(): void
     {
         $this->session->set('sale_id', -1);    // TODO: Replace -1 with constant
+        $this->clear_return();
         $this->clear_mode();
         $this->clear_table();
         $this->empty_cart();

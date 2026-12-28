@@ -1,78 +1,58 @@
 <?php
 /**
- * Fiscal / Verification receipt block — styled after TM Pick n Pay Zimbabwe fiscal receipts.
- * Shows a centered QR code, fiscal verification code, and authenticity check details.
+ * The ZIMRA part of an A4 invoice: who issued it, the fiscal numbers, the VAT
+ * table and the QR code. Empty when the sale has no fiscal receipt.
  *
- * @var array|null $zimra
- * @var string|null $sale_id
- * @var int|null $sale_id_num
- * @var string|null $transaction_time
- * @var float|null $total
- * @var string|null $employee
+ * @var array|null $zimra see Zimra_lib::forSale()
  */
 
 use App\Libraries\Zimra_lib;
 
-$zimra_lib = new Zimra_lib();
-$isFiscalized = !empty($zimra['success']);
-$compact = !empty($compact);
-
-$saleNumeric = $sale_id_num ?? (isset($sale_id) ? preg_replace('/[^0-9]/', '', (string)$sale_id) : '');
-
-if ($isFiscalized) {
-    $qrUrl = $zimra['qr_url'] ?? '';
-    $verificationCode = $zimra['verification_code'] ?? '';
-    $blockTitle = 'FISCAL RECEIPT (ZIMRA FDMS)';
-    $statusNotice = 'Fiscal receipt submitted &amp; verified';
-} else {
-    // Generate receipt verification code & verification link
-    $seed = ($sale_id ?? 'SALE') . '|' . ($total ?? '0') . '|' . ($transaction_time ?? '');
-    $verificationCode = Zimra_lib::buildReceiptVerificationCode($seed);
-    $qrUrl = site_url('sales/receipt/' . $saleNumeric);
-    $blockTitle = 'RECEIPT VERIFICATION';
-    $statusNotice = 'Scan to verify receipt authenticity';
+if (! isset($zimra)) {
+    return;
 }
-
-$qrDataUri = '';
-if (!empty($qrUrl)) {
-    $qrDataUri = $zimra_lib->renderQrDataUri($qrUrl);
-}
-?>
-
-<?php if (!$compact) { ?>
-    <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
-<?php } ?>
-<div id="receipt_qr_block" style="text-align: center; padding: 2px 0;">
-    <?php if (!empty($qrDataUri)): ?>
-        <div style="margin: 3px auto 5px; display: inline-block; background: #fff; padding: <?= $compact ? '2px' : '4px' ?>; border: 1px solid #000;">
-            <img src="<?= $qrDataUri ?>" alt="" style="width: <?= $compact ? '90px' : '115px' ?>; height: <?= $compact ? '90px' : '115px' ?>; display: block; margin: 0 auto;" onerror="this.style.display='none'">
-        </div>
-    <?php endif; ?>
-
-    <div style="font-weight: bold; font-size: 85%; letter-spacing: 0.5px; text-transform: uppercase;">
-        <?= $blockTitle ?>
-    </div>
-
-    <div style="font-size: 80%; margin: 2px 0;">
-        Verification Code:<br>
-        <span style="font-family: 'Courier New', Courier, monospace; font-weight: bold; font-size: 110%; letter-spacing: 1px;">
-            <?= esc($verificationCode) ?>
-        </span>
-    </div>
-
-    <?php if ($isFiscalized && !empty($zimra['global_no'])): ?>
-        <div style="font-size: 75%; color: #333;">
-            Fiscal Global No: <?= esc($zimra['global_no']) ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!$compact) { ?>
-        <div style="font-size: 75%; color: #555; margin-top: 2px;">
-            <?= $statusNotice ?>
-        </div>
-
-        <div style="font-weight: bold; font-size: 85%; margin-top: 4px;">
-            Thank you for shopping with us!
-        </div>
+if (! $zimra['success']) { ?>
+    <p><?= lang('Sales.fiscal_waiting') ?></p>
+    <?php return;
+} ?>
+<div class="fiscal-block" style="text-align: left; font-size: 11px; line-height: 1.5;">
+    <?php if ($zimra['test']) { ?><strong>TEST - NOT A TAX INVOICE</strong><br><?php } ?>
+    <strong><?= esc($zimra['title']) ?></strong><br>
+    <?= esc($zimra['taxpayer']) ?><br>
+    TIN: <?= esc($zimra['tin']) ?><?= $zimra['vat_number'] !== '' ? ' · VAT No: ' . esc($zimra['vat_number']) : '' ?><br>
+    <?= esc(implode(', ', array_filter([$zimra['branch'], $zimra['address']]))) ?><br>
+    <?php if ($zimra['buyer'] !== null) { ?>
+        Buyer: <?= esc($zimra['buyer']['buyerRegisterName']) ?>, TIN: <?= esc($zimra['buyer']['buyerTIN']) ?><br>
     <?php } ?>
+    Invoice No: <?= esc($zimra['invoice_no']) ?> · Fiscal day No: <?= esc($zimra['fiscal_day_no']) ?><br>
+    Customer ref: <?= esc($zimra['reference']) ?><br>
+    Device Serial No: <?= esc($zimra['device_serial']) ?> · Device ID: <?= esc($zimra['device_id']) ?><br>
+    Date: <?= esc($zimra['date']) ?><br>
+    <?php if ($zimra['credited'] !== null) { ?>
+        Credited invoice: <?= esc($zimra['credited']['invoice_no']) ?>, <?= esc($zimra['credited']['date']) ?> (<?= esc($zimra['credited']['reference']) ?>)<br>
+    <?php } ?>
+    <?php if ($zimra['note'] !== '') { ?>Note: <?= esc($zimra['note']) ?><br><?php } ?>
+
+    <table style="width: 100%; margin: 6px 0; font-size: 11px;">
+        <?php foreach ($zimra['taxes'] as $tax) { ?>
+            <tr>
+                <td><?= esc($tax['label']) ?></td>
+                <td style="text-align: right;">Net <?= number_format($tax['net'], 2) ?></td>
+                <td style="text-align: right;">VAT <?= number_format($tax['tax'], 2) ?></td>
+                <td style="text-align: right;"><?= number_format($tax['gross'], 2) ?></td>
+            </tr>
+        <?php } ?>
+        <tr>
+            <td colspan="3"><strong>Total <?= esc($zimra['currency']) ?></strong></td>
+            <td style="text-align: right;"><strong><?= number_format($zimra['total'], 2) ?></strong></td>
+        </tr>
+    </table>
+
+    <?php if ($zimra['left_off'] !== []) { ?><?= lang('Sales.fiscal_left_off') ?> <?= esc(implode(', ', $zimra['left_off'])) ?><br><?php } ?>
+
+    <div style="text-align: center;">
+        <img src="<?= (new Zimra_lib())->renderQrDataUri($zimra['qr_url']) ?>" alt="ZIMRA QR code" style="width: 34mm; height: 34mm;"><br>
+        Verification code: <strong><?= esc($zimra['verification_code']) ?></strong><br>
+        Check this receipt at <?= esc($zimra['verify_at']) ?>
+    </div>
 </div>
