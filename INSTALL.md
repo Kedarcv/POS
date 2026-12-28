@@ -137,7 +137,7 @@ With a fresh Ubuntu or Debian server that accepts your SSH key, one command from
 tools/deploy-server.sh root@<server address> <domain>
 ```
 
-The computers then use `https://<domain>`. Leave the domain out to use the bare IP address. Only the computers' connection and the webhooks are open to the internet; every page first asks for a gate password (user `beamlink`). The passwords are in `/opt/beamlink/hq.env` on the server; keep a copy of that file somewhere safe. To do it by hand instead:
+The computers then use `https://<domain>`. Leave the domain out to use the bare IP address. Everyone can reach the sign-in page, so give each employee a long password; after 8 wrong tries a person has to wait up to 15 minutes. The passwords are in `/opt/beamlink/hq.env` on the server; keep a copy of that file somewhere safe. To do it by hand instead:
 
 1. Get the code, then run `composer install --no-dev` and `npm install && npm run build`.
 2. Create `hq.env` next to `docker-compose.hq.yml`. Use your own long passwords, and `openssl rand -hex 32` for the encryption key. Never commit this file, and keep a copy somewhere safe.
@@ -149,10 +149,9 @@ The computers then use `https://<domain>`. Leave the domain out to use the bare 
     DB_PASSWORD=
     DB_ROOT_PASSWORD=
     ENCRYPTION_KEY=
-    GATE_HASH=''
     ```
 
-    `GATE_HASH` comes from `docker run --rm -it caddy:2-alpine caddy hash-password`, between single quotes. Without a domain, put the IP address in `HQ_DOMAIN` and add `HQ_CERTIFICATE=shortlived`.
+    Without a domain, put the IP address in `HQ_DOMAIN` and add `HQ_CERTIFICATE=shortlived`.
 
 3. Start it: `docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build`
 4. Open the address and sign in as `admin` with your ADMIN_PASSWORD.

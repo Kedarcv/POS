@@ -104,4 +104,13 @@ class Cookie extends BaseConfig
      * @see https://tools.ietf.org/html/rfc2616#section-2.2
      */
     public bool $raw = false;
+
+    public function __construct()
+    {
+        parent::__construct();
+        // Online, never send the sign-in cookie over an open connection.
+        if (getenv('FORCE_HTTPS') === 'true') {
+            $this->secure = true;
+        }
+    }
 }

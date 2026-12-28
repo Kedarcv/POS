@@ -39,13 +39,6 @@ class OSPOSRules
             return false;
         }
 
-        $password = $data['password'];
-        if (!$employee->login($username, $password)) {
-            $error = lang('Login.invalid_username_and_password');
-
-            return false;
-        }
-
         $gcaptcha_enabled = array_key_exists('gcaptcha_enable', $this->config) && $this->config['gcaptcha_enable'];
         if ($gcaptcha_enabled) {
             $g_recaptcha_response = $this->request->getPost('g-recaptcha-response');
@@ -56,6 +49,34 @@ class OSPOSRules
                 return false;
             }
         }
+
+        // Guessing is stopped per person and per place. Only wrong passwords
+        // count, so a busy shop behind one connection is not held up.
+        $limits = [
+            [md5('login-' . mb_strtolower(trim($username)) . '-' . $this->request->getIPAddress()), 8],
+            [md5('login-ip-' . $this->request->getIPAddress()), 30],
+            [md5('login-name-' . mb_strtolower(trim($username))), 100],
+        ];
+        $throttler = Services::throttler();
+        foreach ($limits as [$key, $tries]) {
+            if (!$throttler->check($key, $tries, 900, 0)) {
+                $error = lang('Login.reset_too_many');
+
+                return false;
+            }
+        }
+
+        if (!$employee->login($username, (string) ($data['password'] ?? ''))) {
+            foreach ($limits as [$key, $tries]) {
+                $throttler->check($key, $tries, 900);
+            }
+            $error = lang('Login.invalid_username_and_password');
+
+            return false;
+        }
+
+        // A session id from before signing in must not become a signed-in one.
+        session()->regenerate(true);
 
         return true;
     }

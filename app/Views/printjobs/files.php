@@ -27,9 +27,9 @@ $groups = [
                         <?php if ($file->file_path === '') { ?>
                             <div class="text-center text-muted" style="height:110px;padding-top:42px;"><?= $file->sync_state === 'refused' ? 'Not a picture or PDF' : 'Still on its way…' ?></div>
                         <?php } elseif ($picture) { ?>
-                            <a href="<?= base_url($file->file_path) ?>" target="_blank"><img src="<?= base_url($file->file_path) ?>" alt="<?= esc($file->file_name, 'attr') ?>" style="height:110px;width:100%;object-fit:cover;"></a>
+                            <a href="<?= base_url('printjobs/download_file/' . $file->id . '?show=1') ?>" target="_blank"><img src="<?= base_url('printjobs/download_file/' . $file->id . '?show=1') ?>" alt="<?= esc($file->file_name, 'attr') ?>" style="height:110px;width:100%;object-fit:cover;"></a>
                         <?php } else { ?>
-                            <a href="<?= base_url($file->file_path) ?>" target="_blank" class="text-center" style="display:block;height:110px;line-height:110px;" title="Open <?= esc($file->file_name, 'attr') ?>"><i class="glyphicon glyphicon-file" style="font-size:2.5em;"></i></a>
+                            <a href="<?= base_url('printjobs/download_file/' . $file->id . '?show=1') ?>" target="_blank" class="text-center" style="display:block;height:110px;line-height:110px;" title="Open <?= esc($file->file_name, 'attr') ?>"><i class="glyphicon glyphicon-file" style="font-size:2.5em;"></i></a>
                         <?php } ?>
                     </div>
                     <div style="font-size:0.85em;word-break:break-word;" title="<?= esc($file->file_name, 'attr') ?>"><?= esc(mb_strimwidth($file->file_name, 0, 28, '…')) ?></div>

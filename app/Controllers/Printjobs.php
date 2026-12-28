@@ -255,7 +255,9 @@ class Printjobs extends Secure_Controller
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
 
-        return $this->response->download($fullPath, null)->setFileName($file->file_name);
+        $answer = $this->response->download($fullPath, null, true)->setFileName($file->file_name);
+
+        return $this->request->getGet('show') === null ? $answer : $answer->inline();
     }
 
     /**

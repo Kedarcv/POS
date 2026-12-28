@@ -5,8 +5,8 @@
 #   docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build
 #
 # hq.env holds HQ_DOMAIN, HQ_NAME, ADMIN_PASSWORD, DB_PASSWORD,
-# DB_ROOT_PASSWORD, ENCRYPTION_KEY, GATE_HASH and, for an IP address instead
-# of a domain, HQ_CERTIFICATE=shortlived.
+# DB_ROOT_PASSWORD, ENCRYPTION_KEY and, for an IP address instead of a domain,
+# HQ_CERTIFICATE=shortlived.
 # Keep it out of version control.
 
 name: beamlink-hq
@@ -110,7 +110,7 @@ services:
         environment:
             HQ_DOMAIN: ${HQ_DOMAIN}
             HQ_CERTIFICATE: ${HQ_CERTIFICATE:-classic}
-            GATE_HASH: ${GATE_HASH:?set GATE_HASH in hq.env}
+            HQ_WWW: ${HQ_WWW:-http://www.localhost}
         ports:
             - "80:80"
             - "443:443"

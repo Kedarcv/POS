@@ -939,6 +939,51 @@ function restartApp() {
     app.quit();
 }
 
+// Before the first PHP command: without its extensions PHP cannot run the app.
+function preparePhp() {
+    const bundledPhpIni = path.join(phpDir, 'php.ini');
+    const extDir = path.join(phpDir, 'ext').replace(/\\/g, '/');
+    const caCertPath = path.join(phpDir, 'extras', 'ssl', 'cacert.pem').replace(/\\/g, '/');
+
+    // The bundled php.ini ships without absolute paths for a few settings
+    // that require them; rewrite them so PHP works regardless of install
+    // location. Handles both a bare directive and its commented-out form
+    // (e.g. ";curl.cainfo =") since the shipped ini has the latter.
+    if (fs.existsSync(bundledPhpIni)) {
+        try {
+            let ini = fs.readFileSync(bundledPhpIni, 'utf-8');
+            const original = ini;
+
+            const setDirective = (name, value) => {
+                const re = new RegExp(`^;?\\s*${name}\\s*=.*$`, 'gm');
+                const line = `${name} = "${value}"`;
+                ini = re.test(ini) ? ini.replace(re, line) : `${ini}\n${line}\n`;
+            };
+
+            setDirective('extension_dir', extDir);
+            // PHP allows 2 MB by default, which most design photos exceed.
+            setDirective('upload_max_filesize', '32M');
+            setDirective('post_max_size', '40M');
+            // Without an explicit CA bundle, cURL/OpenSSL in this bundled,
+            // non-system-installed PHP can't verify any HTTPS certificate
+            // chain at all — every outbound call (EcoCash, ZIMRA, Pesepay,
+            // WhatsApp, etc.) fails with "unable to get local issuer
+            // certificate". Point both at curl's maintained Mozilla bundle.
+            if (fs.existsSync(caCertPath)) {
+                setDirective('curl.cainfo', caCertPath);
+                setDirective('openssl.cafile', caCertPath);
+            } else {
+                log(`CA bundle not found at ${caCertPath}; HTTPS calls may fail SSL verification`);
+            }
+
+            if (ini !== original) fs.writeFileSync(bundledPhpIni, ini, 'utf-8');
+        } catch (err) {
+            // Read-only install dir is fine as long as a previous run fixed it.
+            log(`Could not rewrite php.ini: ${err.message}`);
+        }
+    }
+}
+
 async function runMigrations() {
     if (!fs.existsSync(sparkScript)) {
         log(`spark script not found at ${sparkScript}, skipping migrations`);
@@ -998,48 +1043,6 @@ function shutdownDatabase() {
 
 function startPHP() {
     setSplashStatus('Starting the application\u2026');
-
-    const bundledPhpIni = path.join(phpDir, 'php.ini');
-    const extDir = path.join(phpDir, 'ext').replace(/\\/g, '/');
-    const caCertPath = path.join(phpDir, 'extras', 'ssl', 'cacert.pem').replace(/\\/g, '/');
-
-    // The bundled php.ini ships without absolute paths for a few settings
-    // that require them; rewrite them so PHP works regardless of install
-    // location. Handles both a bare directive and its commented-out form
-    // (e.g. ";curl.cainfo =") since the shipped ini has the latter.
-    if (fs.existsSync(bundledPhpIni)) {
-        try {
-            let ini = fs.readFileSync(bundledPhpIni, 'utf-8');
-            const original = ini;
-
-            const setDirective = (name, value) => {
-                const re = new RegExp(`^;?\\s*${name}\\s*=.*$`, 'm');
-                const line = `${name} = "${value}"`;
-                ini = re.test(ini) ? ini.replace(re, line) : `${ini}\n${line}\n`;
-            };
-
-            setDirective('extension_dir', extDir);
-            // PHP allows 2 MB by default, which most design photos exceed.
-            setDirective('upload_max_filesize', '32M');
-            setDirective('post_max_size', '40M');
-            // Without an explicit CA bundle, cURL/OpenSSL in this bundled,
-            // non-system-installed PHP can't verify any HTTPS certificate
-            // chain at all — every outbound call (EcoCash, ZIMRA, Pesepay,
-            // WhatsApp, etc.) fails with "unable to get local issuer
-            // certificate". Point both at curl's maintained Mozilla bundle.
-            if (fs.existsSync(caCertPath)) {
-                setDirective('curl.cainfo', caCertPath);
-                setDirective('openssl.cafile', caCertPath);
-            } else {
-                log(`CA bundle not found at ${caCertPath}; HTTPS calls may fail SSL verification`);
-            }
-
-            if (ini !== original) fs.writeFileSync(bundledPhpIni, ini, 'utf-8');
-        } catch (err) {
-            // Read-only install dir is fine as long as a previous run fixed it.
-            log(`Could not rewrite php.ini: ${err.message}`);
-        }
-    }
 
     // PHP's built-in server with rewrite.php mimics the Apache/nginx routing.
     phpProcess = spawn(phpBinary, [
@@ -1182,6 +1185,8 @@ async function startup() {
 
     syncEnvPorts();
     writeMyIni();
+
+    preparePhp();
 
     await initDatabaseIfNeeded();
     await startDatabaseServer();

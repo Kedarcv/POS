@@ -1,6 +1,5 @@
-# What the internet can reach on the server. The computers' connection and the
-# webhooks check their own keys. Everything else, the pages people sign in to,
-# first asks for the gate password.
+# What the internet can reach on the server. People sign in with their own
+# username and password; the computers and webhooks have their own keys.
 {
 	default_sni {$HQ_DOMAIN}
 }
@@ -12,23 +11,29 @@
 			profile {$HQ_CERTIFICATE:classic}
 		}
 	}
-
-	@machines path /api/sync/* /webhook/*
-	handle @machines {
-		reverse_proxy pos:80
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow"
+		Referrer-Policy "same-origin"
 	}
+
 	# Program updates for the shop computers. They are signed and hold no data.
 	handle_path /updates/* {
 		root * /updates
 		encode gzip
 		file_server
 	}
-	handle {
-		basic_auth {
-			beamlink {$GATE_HASH}
-		}
-		reverse_proxy pos:80 {
-			header_up -Authorization
-		}
+	# The setup page is for a shop computer. Customers' designs are only shown
+	# to people who signed in, through the print job.
+	@closed path /setup /setup/* /uploads/print_jobs /uploads/print_jobs/*
+	handle @closed {
+		respond 404
 	}
+	handle {
+		reverse_proxy pos:80
+	}
+}
+
+{$HQ_WWW:http://www.localhost} {
+	redir https://{$HQ_DOMAIN}{uri} permanent
 }
