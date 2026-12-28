@@ -21,6 +21,7 @@
 
 <div id="toolbar">
     <div class="pull-left form-inline" role="toolbar">
+        <a class="btn btn-primary btn-sm print_hide" href="<?= esc($paper_url, 'attr') ?>"><span class="glyphicon glyphicon-print"></span> <?= lang('Reports.printable_report') ?></a>
         <button id="toggleCostProfitButton" class="btn btn-default btn-sm print_hide">
             <?php echo lang('Reports.toggle_cost_and_profit'); ?>
         </button>
@@ -34,7 +35,7 @@
 <div id="report_summary">
     <?php
     foreach ($summary_data as $name => $value) {
-        if ($name == "total_quantity") {
+        if (\App\Libraries\Report_paper::isQuantity($name)) {
             ?>
             <div class="summary_row"><?= lang("Reports.$name") . ": " . esc($value) ?></div>
         <?php } else { ?>

@@ -89,3 +89,6 @@ auth.json
 /writable/cache/settings
 /.env.bak
 hq.env
+
+# Made by the app when it creates a ZIMRA key
+writable/cache/zimra-openssl.cnf

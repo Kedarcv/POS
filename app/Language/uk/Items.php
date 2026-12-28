@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC база данх",
     "update"                             => "Оновити Товар",
     "use_inventory_menu"                 => "Використайте меню інвентаря",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

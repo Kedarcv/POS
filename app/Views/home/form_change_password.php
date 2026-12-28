@@ -77,6 +77,7 @@
     </div>
 <?= form_close() ?>
 
+<script src="<?= base_url('js/show-password.js') . '?v=' . filemtime(FCPATH . 'js/show-password.js') ?>" data-show="<?= esc(lang('Login.show_password'), 'attr') ?>" data-hide="<?= esc(lang('Login.hide_password'), 'attr') ?>"></script>
 <script type="text/javascript">
     // Validation and submit handling
     $(document).ready(function() {

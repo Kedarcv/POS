@@ -75,6 +75,9 @@ $type_labels = [
                 <a href="<?= base_url('printjobs/myjobs') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-user"></i> My Jobs
                 </a>
+                <a href="<?= base_url('printjobs/performance') ?>" class="btn btn-default btn-sm">
+                    <i class="glyphicon glyphicon-stats"></i> Performance
+                </a>
                 <a href="<?= base_url('printjobs/history') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-list-alt"></i> History
                 </a>
@@ -178,7 +181,7 @@ $type_labels = [
                                 <?php endif; ?>
                             </div>
                             <div class="job-meta"><a href="<?= base_url('printjobs/view/' . $job->id) ?>"><?= esc($job->job_number) ?></a> &middot; Qty: <?= (int) $job->quantity ?>
-                                <?php if ($job->priority === 'urgent'): ?><span class="label label-danger">Urgent</span><?php endif; ?></div>
+                                <?php if ($job->priority === 'urgent'): ?><span class="label label-danger">Urgent</span><?php endif; ?> <?= view('printjobs/difficulty_badge', ['job' => $job]) ?></div>
                             <?php if ($client_name): ?>
                                 <div class="job-client"><i class="glyphicon glyphicon-user"></i> <?= esc($client_name) ?></div>
                             <?php endif; ?>
@@ -205,7 +208,7 @@ $type_labels = [
                             <?php if (isset($next_status[$st])): ?>
                                 <div class="advance-btn">
                                     <?php if ($st === 'pending' && $job->accepted_at === null): ?>
-                                        <button type="button" class="btn btn-xs btn-block btn-success accept-job" data-id="<?= (int) $job->id ?>"><i class="glyphicon glyphicon-ok"></i> Accept job</button>
+                                        <button type="button" class="btn btn-xs btn-block btn-success accept-job" data-id="<?= (int) $job->id ?>" data-difficulty="<?= (int) $job->difficulty ?>"><i class="glyphicon glyphicon-ok"></i> Accept job</button>
                                     <?php else: ?>
                                         <button type="button" class="btn btn-xs btn-block btn-default move-job" data-id="<?= (int) $job->id ?>" data-from="<?= $st ?>" data-next="<?= $next_status[$st] ?>">
                                             <i class="glyphicon glyphicon-arrow-right"></i> <?= lang('Printjobs.' . $next_status[$st]) ?>

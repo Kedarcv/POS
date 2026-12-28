@@ -124,6 +124,7 @@ class Detailed_receivings extends Report
                 MAX(item_number) AS item_number,
                 MAX(category) AS category,
                 MAX(quantity_purchased) AS quantity_purchased,
+                MAX(item_unit_price) AS item_unit_price,
                 MAX(serialnumber) AS serialnumber,
                 MAX(total) AS total,
                 MAX(discount) AS discount,
@@ -142,7 +143,7 @@ class Detailed_receivings extends Report
             }
 
             $builder->where('receivings_items_temp.receiving_id', $value['receiving_id']);
-            $builder->groupBy('receivings_items_temp.receiving_id, receivings_items_temp.item_id');
+            $builder->groupBy('receivings_items_temp.receiving_id, receivings_items_temp.item_id, receivings_items_temp.line');
             $data['details'][$key] = $builder->get()->getResultArray();
         }
 

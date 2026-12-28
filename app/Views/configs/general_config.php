@@ -425,7 +425,7 @@
                 </div>
             </div>
 
-            <?php if (Shop_features::hsn()): ?>
+            <?php if ($config['include_hsn'] == 1): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.include_hsn'), 'include_hsn', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-1">

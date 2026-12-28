@@ -9,7 +9,7 @@ use App\Libraries\Print_shop;
 
 $names = [
     'created'      => 'Created', 'sent_from_till' => 'Sent from the till', 'accepted' => 'Accepted', 'assigned' => 'Assigned',
-    'edited'       => 'Details changed', 'status' => 'Moved', 'material' => 'Material used', 'file_added' => 'File added',
+    'edited'       => 'Details changed', 'status' => 'Moved', 'difficulty' => 'Difficulty scored', 'material' => 'Material used', 'file_added' => 'File added',
     'file_removed' => 'File removed', 'deleted' => 'Deleted',
 ];
 ?>

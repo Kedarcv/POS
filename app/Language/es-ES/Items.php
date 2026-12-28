@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Base de datos UPC",
     "update"                             => "Actualizar Artículo",
     "use_inventory_menu"                 => "Usar Menú de Inventario",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

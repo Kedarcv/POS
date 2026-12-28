@@ -306,6 +306,18 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
             </div>
 
             <div class="form-group form-group-sm">
+                <label class="control-label col-xs-4" for="difficulty">Difficulty</label>
+                <div class="col-xs-7">
+                    <select name="difficulty" id="difficulty" class="form-control input-sm">
+                        <?php if (empty($job->difficulty)): ?><option value="">-- Score when accepted --</option><?php endif; ?>
+                        <?php for ($score = 1; $score <= \App\Libraries\Print_shop::HARDEST; $score++): ?>
+                            <option value="<?= $score ?>" <?= (int) ($job->difficulty ?? 0) === $score ? 'selected' : '' ?>><?= $score . ' - ' . \App\Libraries\Print_performance::level($score) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group form-group-sm">
                 <label class="control-label col-xs-4"><?= lang('Printjobs.deadline') ?></label>
                 <div class="col-xs-7">
                     <input type="datetime-local" name="deadline" class="form-control input-sm" value="<?= $job && ! empty($job->deadline) ? date('Y-m-d\TH:i', strtotime($job->deadline)) : '' ?>">

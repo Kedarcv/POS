@@ -4,817 +4,804 @@ declare(strict_types=1);
 
 namespace App\Libraries;
 
+use App\Libraries\Zimra\Gateway;
+use App\Libraries\Zimra\Receipt_builder;
+use App\Libraries\Zimra\Signer;
+use App\Libraries\Zimra\Zimra_exception;
 use App\Models\Zimra_fiscal_day;
 use App\Models\Zimra_receipt;
 use App\Models\Zimra_settings;
-use App\Models\Zimra_tax_map;
-use chillerlan\QRCode\Data\QRMatrix;
-use chillerlan\QRCode\Output\QRGdImagePNG;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
+use CodeIgniter\Database\BaseConnection;
+use Config\Services;
+use DateTimeImmutable;
+use DateTimeZone;
+use Throwable;
 
 /**
- * ZIMRA Fiscalisation client (Fiscal Device Gateway / FDMS).
+ * Fiscal receipts for ZIMRA (Fiscal Device Gateway API v7.2, online mode).
  *
- * Implements the device lifecycle described in ZIMRA's public fiscalisation
- * guidance (https://www.zimra.co.zw/domestic-taxes/corporate/fiscalisation-explained)
- * and the "Fiscal Device Gateway API" it references: taxpayer verification,
- * device registration via CSR, fiscal day open/close, and per-sale receipt
- * submission with a locally-computed signature.
- *
- * IMPORTANT — verify before going live: this environment has no network path
- * to zimra.co.zw and no registered device to test against, so the exact
- * request/response field names and the receipt hash's field concatenation
- * order below follow the API's publicly documented shape but have NOT been
- * validated against a live FDMS response. Before processing real fiscal
- * receipts, confirm every field in buildReceiptHashString() and the
- * endpoint paths in this file against the official "Fiscal Device Gateway
- * API" specification PDF (ZIMRA > Domestic Taxes > Fiscalisation Explained
- * > downloads), which this machine could not fetch directly. Everything
- * here is otherwise fully wired: settings, key/cert storage, day tracking,
- * retry queue, and the POS hook — only field-level accuracy needs a final
- * check once a real Device ID/Activation Key is issued.
+ * A sale is numbered and signed here, so its QR code can be printed at once,
+ * even with no internet. Receipts are then sent strictly in number order, by
+ * the background worker or straight away when no worker is running. Nothing
+ * that goes wrong here ever stops a sale.
  */
 class Zimra_lib
 {
-    private Zimra_node_bridge $nodeBridge;
+    private const DATE = 'Y-m-d\TH:i:s';
 
-    private const TEST_BASE_URL = 'https://fdmstest.zimra.co.zw';
-    private const PROD_BASE_URL = 'https://fdms.zimra.co.zw';
+    private BaseConnection $db;
+    private Zimra_settings $settings;
+    private Zimra_fiscal_day $days;
+    private Zimra_receipt $receipts;
+    private Gateway $gateway;
 
-    protected Zimra_settings $settingsModel;
-    protected Zimra_tax_map $taxMapModel;
-    protected Zimra_fiscal_day $fiscalDayModel;
-    protected Zimra_receipt $receiptModel;
-
-    public function __construct()
+    public function __construct(?Gateway $gateway = null)
     {
-        $this->nodeBridge    = new Zimra_node_bridge();
-        $this->settingsModel  = model(Zimra_settings::class);
-        $this->taxMapModel    = model(Zimra_tax_map::class);
-        $this->fiscalDayModel = model(Zimra_fiscal_day::class);
-        $this->receiptModel   = model(Zimra_receipt::class);
+        $this->db       = db_connect();
+        $this->settings = model(Zimra_settings::class);
+        $this->days     = model(Zimra_fiscal_day::class);
+        $this->receipts = model(Zimra_receipt::class);
+        $this->gateway  = $gateway ?? new Gateway();
     }
 
-    public function getSettings(): ?object
+    public function getSettings(): object
     {
-        return $this->settingsModel->getSingleton();
+        return $this->settings->getSingleton();
     }
 
-    /**
-     * Builds the fiscalizeSale() payload for an already-saved (persisted)
-     * sale by reading back the sales/sales_items/sales_taxes/sales_payments
-     * rows, so this stays decoupled from the cart's in-memory tax logic.
-     */
-    public function buildSalePayloadFromPersistedSale(int $saleId, float $total): array
+    public function isRegistered(): bool
     {
-        $db = \Config\Database::connect();
-
-        $sale = $db->table('sales')->where('sale_id', $saleId)->get()->getRowArray();
         $settings = $this->getSettings();
-        $currency = $settings->default_currency ?? 'USD';
 
-        $items = $db->table('sales_items')
-            ->select('sales_items.*, items.name, items.hsn_code, items.tax_category_id')
-            ->join('items', 'items.item_id = sales_items.item_id')
-            ->where('sales_items.sale_id', $saleId)
-            ->get()->getResultArray();
-
-        $taxMap = $this->taxMapModel->getAllMapped();
-
-        $lines = [];
-        foreach ($items as $line) {
-            $lineTotal = $line['discount_type'] == 1
-                ? $line['quantity_purchased'] * $line['item_unit_price'] * (1 - $line['discount'] / 100)
-                : $line['quantity_purchased'] * ($line['item_unit_price'] - $line['discount']);
-
-            $mapping = $taxMap[$line['tax_category_id']] ?? null;
-
-            $lines[] = [
-                'line'               => $line['line'],
-                'name'               => $line['name'],
-                'hs_code'            => $line['hsn_code'],
-                'quantity'           => $line['quantity_purchased'],
-                'unit_price'         => $line['item_unit_price'],
-                'line_total'         => round($lineTotal, 2),
-                'tax_amount'         => 0, // authoritative tax comes from sales_taxes below
-                'zimra_tax_id'       => $mapping->zimra_tax_id ?? 3, // default: Exempt
-                'zimra_tax_percent'  => $mapping->zimra_tax_percent ?? 0,
-            ];
-        }
-
-        $taxRows = $db->table('sales_taxes')->where('sale_id', $saleId)->get()->getResultArray();
-        $taxesByCategory = [];
-        foreach ($taxRows as $tax) {
-            $mapping = $taxMap[$tax['tax_category_id']] ?? null;
-            $zimraTaxId = $mapping->zimra_tax_id ?? 3;
-            if (!isset($taxesByCategory[$zimraTaxId])) {
-                $taxesByCategory[$zimraTaxId] = [
-                    'taxID'      => $zimraTaxId,
-                    'taxPercent' => $mapping->zimra_tax_percent ?? (float) $tax['tax_rate'],
-                    'taxAmount'  => 0.0,
-                    'salesAmountWithTax' => 0.0,
-                ];
-            }
-            $taxesByCategory[$zimraTaxId]['taxAmount'] += (float) $tax['sale_tax_amount'];
-            $taxesByCategory[$zimraTaxId]['salesAmountWithTax'] += (float) $tax['sale_tax_basis'] + (float) $tax['sale_tax_amount'];
-        }
-
-        // Fold the authoritative per-tax-group amounts back onto the lines so
-        // buildTaxBreakdown()'s per-line aggregation matches sales_taxes exactly.
-        foreach (array_values($taxesByCategory) as $i => $group) {
-            if (isset($lines[$i])) {
-                $lines[$i]['tax_amount'] = $group['taxAmount'];
-            }
-        }
-
-        $payments = $db->table('sales_payments')->where('sale_id', $saleId)->get()->getResultArray();
-
-        return [
-            'sale_id'        => $saleId,
-            'invoice_number' => $sale['invoice_number'] ?? null,
-            'receipt_type'   => $this->receiptTypeForSaleType((int) ($sale['sale_type'] ?? 0)),
-            'currency'       => $currency,
-            'total'          => $total,
-            'lines'          => $lines,
-            'payments'       => array_map(fn ($p) => ['type' => $p['payment_type'], 'amount' => $p['payment_amount']], $payments),
-        ];
-    }
-
-    protected function receiptTypeForSaleType(int $saleType): string
-    {
-        // SALE_TYPE_RETURN == 4 per app/Config/Constants-style definitions used in Sales.php
-        return $saleType === 4 ? 'CREDITNOTE' : 'FISCALINVOICE';
+        return ! empty($settings->device_id) && ! empty($settings->certificate) && ! empty($settings->private_key);
     }
 
     public function isEnabled(): bool
     {
-        $settings = $this->getSettings();
-        return $settings !== null && (bool) $settings->enabled && !empty($settings->device_id) && !empty($settings->certificate_path);
+        return (bool) $this->getSettings()->enabled && $this->isRegistered();
     }
 
-    protected function baseUrl(object $settings): string
+    /**
+     * What ZIMRA has on record for this device: taxpayer, taxes and QR address.
+     */
+    public function config(): array
     {
-        return $settings->environment === 'production' ? self::PROD_BASE_URL : self::TEST_BASE_URL;
-    }
-
-    protected function opensslConfigPath(): string
-    {
-        // PHPRC (set by electron/main.cjs) points at the bundled PHP's own
-        // directory, where its openssl.cnf ships under extras/ssl/ — needed
-        // because openssl_pkey_new() can't find a config file on its own
-        // when this bundled PHP runs outside a normal system install.
-        $phprc = getenv('PHPRC');
-        if ($phprc) {
-            $candidate = rtrim($phprc, '\\/') . DIRECTORY_SEPARATOR . 'extras' . DIRECTORY_SEPARATOR . 'ssl' . DIRECTORY_SEPARATOR . 'openssl.cnf';
-            if (is_file($candidate)) {
-                return $candidate;
-            }
-        }
-
-        return PHP_OS_FAMILY === 'Windows' ? 'C:\\Windows\\openssl.cnf' : '/etc/ssl/openssl.cnf';
-    }
-
-    protected function certDir(): string
-    {
-        $dataDir = getenv('OSPOS_DATA_DIR') ?: WRITEPATH . '..';
-        $dir = rtrim($dataDir, '/\\') . DIRECTORY_SEPARATOR . 'zimra';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0700, true);
-        }
-        return $dir;
+        return json_decode((string) $this->getSettings()->config_json, true) ?: [];
     }
 
     // ------------------------------------------------------------------
-    // Device registration
+    // Setting up the device
     // ------------------------------------------------------------------
 
     /**
-     * Generates a local RSA-2048 keypair and a CSR for the given device.
-     * The private key never leaves this machine; only the CSR is sent to
-     * ZIMRA, which returns a signed client certificate.
+     * Exchange the activation key ZIMRA gave the shop for a certificate.
      */
-    public function generateKeyPairAndCsr(string $deviceSerialNo, string $tin): array
+    public function register(string $environment, int $deviceId, string $serialNo, string $model, string $version, string $activationKey): void
     {
-        // PHP's openssl_* functions need an openssl.cnf to find their default
-        // section; on Windows this isn't always on the system path PHP
-        // searches, so point it explicitly at the one bundled with this PHP.
-        $opensslConfig = ['config' => $this->opensslConfigPath()];
+        $this->assertCanChangeDevice();
+        $new    = Signer::newKey($serialNo, $deviceId);
+        $device = ['device_id' => $deviceId, 'environment' => $environment, 'model' => $model, 'version' => $version];
+        $answer = $this->gateway->register($device, $activationKey, $new['csr']);
 
-        $keyPair = openssl_pkey_new([
-            'private_key_bits' => 2048,
-            'private_key_type' => OPENSSL_KEYTYPE_RSA,
-        ] + $opensslConfig);
-
-        if ($keyPair === false) {
-            throw new \RuntimeException('Failed to generate RSA keypair: ' . openssl_error_string());
-        }
-
-        $dn = [
-            'countryName'            => 'ZW',
-            'organizationName'       => $tin,
-            'commonName'             => $deviceSerialNo,
-        ];
-
-        $csr = openssl_csr_new($dn, $keyPair, ['digest_alg' => 'sha256'] + $opensslConfig);
-        if ($csr === false) {
-            throw new \RuntimeException('Failed to generate CSR: ' . openssl_error_string());
-        }
-
-        openssl_csr_export($csr, $csrPem);
-        if (!openssl_pkey_export($keyPair, $privateKeyPem, null, $opensslConfig)) {
-            throw new \RuntimeException('Failed to export private key: ' . openssl_error_string());
-        }
-
-        return ['csr' => $csrPem, 'private_key' => $privateKeyPem];
+        $this->saveDevice($device, $serialNo, (string) ($answer['certificate'] ?? ''), $new['key']);
     }
 
     /**
-     * Registers this device with FDMS: submits the CSR + activation key and
-     * stores the returned certificate. Must be called once, after ZIMRA has
-     * issued a Device ID and Activation Key for this till on their portal.
+     * Use a certificate and key the shop already has for a device.
      */
-    public function registerDevice(int $deviceId, string $activationKey, string $tin, string $deviceSerialNo, string $deviceModelName, string $deviceModelVersion): array
+    public function useExistingCertificate(string $environment, string $model, string $version, string $certificate, string $privateKey): void
     {
-        $settings = $this->getSettings();
-        $baseUrl = $this->baseUrl($settings);
-
-        ['csr' => $csrPem, 'private_key' => $privateKeyPem] = $this->generateKeyPairAndCsr($deviceSerialNo, $tin);
-
-        $payload = [
-            'certificateRequest' => base64_encode($csrPem),
-            'deviceModelName'    => $deviceModelName,
-            'deviceModelVersion' => $deviceModelVersion,
-        ];
-
-        // Registration itself authenticates via deviceID + activationKey
-        // headers rather than mTLS, since no certificate exists yet.
-        $response = $this->request(
-            'POST',
-            "{$baseUrl}/Device/v1/{$deviceId}/RegisterDevice",
-            $payload,
-            ['DeviceModelName' => $deviceModelName, 'DeviceModelVersion' => $deviceModelVersion],
-            null,
-            $activationKey,
-        );
-
-        if (empty($response['ok']) || empty($response['data']['certificate'])) {
-            return ['success' => false, 'message' => $response['message'] ?? 'Registration failed', 'raw' => $response];
+        $this->assertCanChangeDevice();
+        $name = (string) ((openssl_x509_parse($certificate) ?: [])['subject']['CN'] ?? '');
+        if (preg_match('/^ZIMRA-(.+)-(\d{10})$/', $name, $match) !== 1) {
+            throw new Zimra_exception('That is not a ZIMRA device certificate.');
         }
+        $device = ['device_id' => (int) $match[2], 'environment' => $environment, 'model' => $model, 'version' => $version];
 
-        $certDir = $this->certDir();
-        $certPath = $certDir . DIRECTORY_SEPARATOR . "device_{$deviceId}.crt";
-        $keyPath  = $certDir . DIRECTORY_SEPARATOR . "device_{$deviceId}.key";
-
-        file_put_contents($certPath, base64_decode($response['data']['certificate']));
-        file_put_contents($keyPath, $privateKeyPem);
-        chmod($keyPath, 0600);
-
-        $this->settingsModel->updateSettings([
-            'device_id'            => $deviceId,
-            'activation_key'       => $activationKey,
-            'tin'                  => $tin,
-            'device_serial_no'     => $deviceSerialNo,
-            'device_model_name'    => $deviceModelName,
-            'device_model_version' => $deviceModelVersion,
-            'certificate_path'     => $certPath,
-            'private_key_path'     => $keyPath,
-            'registered_at'        => date('Y-m-d H:i:s'),
-        ]);
-
-        return ['success' => true, 'message' => 'Device registered successfully', 'raw' => $response];
+        $this->saveDevice($device, $match[1], $certificate, $privateKey);
     }
 
     /**
-     * Fetches this device's ZIMRA-assigned configuration: applicable taxes,
-     * branch details, etc. Used to help populate the tax mapping table.
+     * Fetch the shop's details and taxes from ZIMRA.
      */
-    public function getConfig(): array
+    public function refreshConfig(): array
     {
-        $settings = $this->requireRegisteredSettings();
-        return $this->authenticatedRequest('GET', "/Device/v1/{$settings->device_id}/GetConfig", null, $settings);
-    }
-
-    public function getStatus(): array
-    {
-        $settings = $this->requireRegisteredSettings();
-        return $this->authenticatedRequest('GET', "/Device/v1/{$settings->device_id}/GetStatus", null, $settings);
-    }
-
-    // ------------------------------------------------------------------
-    // Fiscal day lifecycle
-    // ------------------------------------------------------------------
-
-    public function openDay(): array
-    {
-        $settings = $this->requireRegisteredSettings();
-
-        $existing = $this->fiscalDayModel->getOpenDay();
-        if ($existing !== null) {
-            return ['success' => true, 'message' => "Fiscal day {$existing->fiscal_day_no} is already open", 'fiscal_day_no' => $existing->fiscal_day_no];
+        $config = $this->gateway->device($this->device(), 'GET', 'GetConfig');
+        if (($config['deviceOperatingMode'] ?? 'Online') !== 'Online') {
+            throw new Zimra_exception('ZIMRA has this device set to offline mode. Ask ZIMRA to change it to online mode.');
         }
+        unset($config['operationID']);
+        $changes = ['config_json' => json_encode($config, JSON_THROW_ON_ERROR), 'tin' => $config['taxPayerTIN'] ?? null];
 
-        $nextDayNo = $settings->last_fiscal_day_no + 1;
-        $today = date('Y-m-d');
-
-        $response = $this->authenticatedRequest('POST', "/Device/v1/{$settings->device_id}/OpenDay", [
-            'fiscalDayOpened' => $today,
-            'fiscalDayNo'     => $nextDayNo,
-        ], $settings);
-
-        if (empty($response['ok'])) {
-            return ['success' => false, 'message' => $response['message'] ?? 'Failed to open fiscal day', 'raw' => $response];
-        }
-
-        $this->fiscalDayModel->insert([
-            'fiscal_day_no' => $nextDayNo,
-            'fiscal_date'   => $today,
-            'status'        => 'OPEN',
-            'operation_id'  => $response['data']['operationID'] ?? null,
-            'opened_at'     => date('Y-m-d H:i:s'),
-        ]);
-
-        $this->settingsModel->updateSettings(['last_fiscal_day_no' => $nextDayNo]);
-
-        return ['success' => true, 'message' => "Fiscal day {$nextDayNo} opened", 'fiscal_day_no' => $nextDayNo];
-    }
-
-    public function closeDay(): array
-    {
-        $settings = $this->requireRegisteredSettings();
-        $day = $this->fiscalDayModel->getOpenDay();
-
-        if ($day === null) {
-            return ['success' => false, 'message' => 'No fiscal day is currently open'];
-        }
-
-        $counters = $this->receiptModel->getCountersForDay($day->fiscal_day_no);
-
-        $payload = [
-            'fiscalDayNo'             => $day->fiscal_day_no,
-            'fiscalDayDate'           => $day->fiscal_date,
-            'fiscalDayCounters'       => $counters,
-            'receiptCounter'          => $day->last_receipt_counter,
-        ];
-
-        $response = $this->authenticatedRequest('POST', "/Device/v1/{$settings->device_id}/CloseDay", $payload, $settings);
-
-        if (empty($response['ok'])) {
-            $this->fiscalDayModel->update($day->id, ['status' => 'CLOSE_FAILED']);
-            return ['success' => false, 'message' => $response['message'] ?? 'Failed to close fiscal day', 'raw' => $response];
-        }
-
-        $this->fiscalDayModel->update($day->id, [
-            'status'        => 'CLOSED',
-            'closed_at'     => date('Y-m-d H:i:s'),
-            'counters_json' => json_encode($counters),
-        ]);
-
-        return ['success' => true, 'message' => "Fiscal day {$day->fiscal_day_no} closed"];
-    }
-
-    // ------------------------------------------------------------------
-    // Receipt submission
-    // ------------------------------------------------------------------
-
-    /**
-     * Builds a ZIMRA receipt from POS sale data and submits it. Never
-     * throws for network/API failures — the sale must complete and print
-     * regardless of ZIMRA reachability, so failures are recorded as
-     * PENDING for later retry via retryPending().
-     *
-     * @param array $sale ['sale_id', 'invoice_number', 'sale_type', 'currency', 'lines' => [...], 'payments' => [...], 'total']
-     */
-    public function fiscalizeSale(array $sale): array
-    {
-        if ($this->shouldUseNodeBridge()) {
-            return $this->fiscalizeSaleWithNodeBridge($sale);
-        }
-
-        if (!$this->isEnabled()) {
-            return ['success' => false, 'skipped' => true, 'message' => 'Fiscalisation not enabled'];
-        }
-
-        if ($this->receiptModel->findBySaleId($sale['sale_id']) !== null) {
-            return ['success' => false, 'skipped' => true, 'message' => 'Sale already fiscalized'];
-        }
-
-        $settings = $this->getSettings();
-        $day = $this->fiscalDayModel->getOpenDay();
-
-        if ($day === null) {
-            $this->receiptModel->insertPending($sale, null, null);
-            return ['success' => false, 'message' => 'No fiscal day open; queued for retry'];
-        }
-
-        $receiptCounter = $day->last_receipt_counter + 1;
-        $receiptId = $this->receiptModel->insertPending($sale, $day->fiscal_day_no, $receiptCounter);
-
-        $result = $this->submitReceiptToFdms($settings, $day, $receiptCounter, $sale, $receiptId);
-
-        return $result;
-    }
-
-    /**
-     * The npm SDK owns FDMS numbering, ECDSA signatures, hash chaining and
-     * crash reconciliation. PHP keeps the sale transaction and receipt view.
-     *
-     * @param array<string, mixed> $sale
-     * @return array<string, mixed>
-     */
-    protected function fiscalizeSaleWithNodeBridge(array $sale): array
-    {
-        $settings = $this->getSettings();
-        $receiptType = ($sale['receipt_type'] ?? 'FISCALINVOICE') === 'CREDITNOTE'
-            ? 'CreditNote'
-            : 'FiscalInvoice';
-
-        $receipt = [
-            'receiptType' => $receiptType,
-            'currency'    => (string) ($sale['currency'] ?? $settings->default_currency ?? 'USD'),
-            'invoiceNo'   => (string) ($sale['invoice_number'] ?? ('POS-' . $sale['sale_id'])),
-            'lines'       => array_map(static fn (array $line): array => [
-                'name'       => (string) $line['name'],
-                'price'      => (float) $line['unit_price'],
-                'quantity'   => (float) $line['quantity'],
-                'taxId'      => (int) $line['zimra_tax_id'],
-                'taxPercent' => $line['zimra_tax_percent'] === null ? null : (float) $line['zimra_tax_percent'],
-                'hsCode'     => $line['hs_code'] ?: null,
-            ], $sale['lines'] ?? []),
-            'payments'    => array_map(static fn (array $payment): array => [
-                'moneyType' => match (strtolower((string) $payment['type'])) {
-                    'card' => 'Card',
-                    'mobilewallet', 'mobile wallet', 'ecocash' => 'MobileWallet',
-                    'bank transfer', 'banktransfer' => 'BankTransfer',
-                    default => 'Cash',
-                },
-                'amount' => (float) $payment['amount'],
-            ], $sale['payments'] ?? []),
-        ];
-
-        $result = $this->nodeBridge->call([
-            'operation' => 'submit',
-            'profile'   => $this->nodeBridge->profilePath(),
-            'receipt'   => $receipt,
-        ]);
-
-        return [
-            'success'           => true,
-            'message'           => 'Receipt fiscalized',
-            'qr_url'            => $result['qrData'] ?? null,
-            'verification_code' => null,
-            'raw'               => $result,
-        ];
-    }
-
-    private function shouldUseNodeBridge(): bool
-    {
-        return getenv('ZIMRA_CLIENT') !== 'php'
-            && $this->nodeBridge->isAvailable()
-            && is_file($this->nodeBridge->profilePath() . DIRECTORY_SEPARATOR . 'device.json');
-    }
-
-    protected function submitReceiptToFdms(object $settings, object $day, int $receiptCounter, array $sale, int $receiptId): array
-    {
-        $taxes = $this->buildTaxBreakdown($sale['lines']);
-        $receiptDate = date('Y-m-d\TH:i:s');
-        $previousHash = $this->receiptModel->getLastHash($day->fiscal_day_no) ?? '';
-
-        $receiptTotal = (int) round(((float) $sale['total']) * 100); // cents, per FDMS convention
-
-        $hashString = $this->buildReceiptHashString(
-            (int) $settings->device_id,
-            $sale['receipt_type'] ?? 'FISCALINVOICE',
-            $sale['currency'],
-            $receiptCounter,
-            $receiptDate,
-            $receiptTotal,
-            $taxes,
-            $previousHash,
-        );
-
-        $hash = base64_encode(hash('sha256', $hashString, true));
-        $signature = $this->signWithDeviceKey($settings, $hashString);
-
-        $payload = [
-            'receiptType'      => $sale['receipt_type'] ?? 'FISCALINVOICE',
-            'receiptCurrency'  => $sale['currency'],
-            'receiptCounter'   => $receiptCounter,
-            'receiptGlobalNo'  => $settings->last_receipt_global_no + 1,
-            'invoiceNo'        => $sale['invoice_number'] ?? ('POS-' . $sale['sale_id']),
-            'receiptDate'      => $receiptDate,
-            'receiptLinesTaxInclusive' => true,
-            'receiptLines'     => array_map(fn ($line) => [
-                'receiptLineType' => 'Sale',
-                'receiptLineNo'   => $line['line'],
-                'receiptLineHSCode' => $line['hs_code'] ?: '04021099',
-                'receiptLineName' => $line['name'],
-                'receiptLinePrice' => (float) $line['unit_price'],
-                'receiptLineQuantity' => (float) $line['quantity'],
-                'receiptLineTotal' => (float) $line['line_total'],
-                'taxID'           => $line['zimra_tax_id'],
-                'taxPercent'      => $line['zimra_tax_percent'],
-            ], $sale['lines']),
-            'receiptTaxes'     => $taxes,
-            'receiptPayments'  => array_map(fn ($p) => [
-                'moneyTypeCode' => $p['type'],
-                'paymentAmount' => (float) $p['amount'],
-            ], $sale['payments']),
-            'receiptTotal'     => (float) $sale['total'],
-            'receiptDeviceSignature' => [
-                'hash'      => $hash,
-                'signature' => $signature,
-            ],
-        ];
-
-        $response = $this->authenticatedRequest(
-            'POST',
-            "/Device/v1/{$settings->device_id}/SubmitReceipt",
-            ['receipt' => $payload],
-            $settings,
-        );
-
-        if (empty($response['ok'])) {
-            $this->receiptModel->markFailed($receiptId, $payload, $response);
-            return ['success' => false, 'message' => $response['message'] ?? 'FDMS submission failed', 'raw' => $response];
-        }
-
-        $globalNo = $response['data']['receiptID']['receiptGlobalNo'] ?? $payload['receiptGlobalNo'];
-        $serverSignature = $response['data']['serverSignature'] ?? null;
-        $qrUrl = $this->buildQrUrl($settings, $day->fiscal_day_no, $globalNo, $hash);
-        $verificationCode = $this->buildVerificationCode($hash);
-
-        $this->receiptModel->markSubmitted($receiptId, $globalNo, $hash, $signature, $serverSignature, $qrUrl, $verificationCode, $payload, $response);
-        $this->fiscalDayModel->bumpReceiptCounter($day->id, $receiptCounter);
-        $this->settingsModel->updateSettings(['last_receipt_global_no' => $globalNo]);
-
-        return ['success' => true, 'message' => 'Receipt fiscalized', 'qr_url' => $qrUrl, 'verification_code' => $verificationCode];
-    }
-
-    /**
-     * Retries every PENDING/FAILED receipt still waiting on submission,
-     * e.g. after ZIMRA connectivity is restored or a fiscal day is opened.
-     */
-    public function retryPending(): array
-    {
-        if (!$this->isEnabled()) {
-            return ['success' => false, 'message' => 'Fiscalisation not enabled'];
-        }
-
-        $settings = $this->getSettings();
-        $day = $this->fiscalDayModel->getOpenDay();
-        $pending = $this->receiptModel->getPending();
-
-        $results = ['attempted' => 0, 'succeeded' => 0, 'failed' => 0];
-
-        if ($day === null) {
-            return array_merge($results, ['message' => 'No fiscal day open; nothing retried']);
-        }
-
-        foreach ($pending as $receipt) {
-            $results['attempted']++;
-            $saleData = json_decode($receipt->request_payload ?: '{}', true) ?: $receipt;
-            $receiptCounter = $day->last_receipt_counter + 1;
-
-            $this->receiptModel->update($receipt->id, ['fiscal_day_no' => $day->fiscal_day_no, 'receipt_counter' => $receiptCounter]);
-            $result = $this->submitReceiptToFdms($settings, $day, $receiptCounter, $saleData, $receipt->id);
-
-            $result['success'] ? $results['succeeded']++ : $results['failed']++;
-        }
-
-        return $results;
-    }
-
-    // ------------------------------------------------------------------
-    // Signing / hashing
-    // ------------------------------------------------------------------
-
-    /**
-     * Builds the canonical string that gets SHA-256 hashed and RSA-signed
-     * for a receipt. Field order and formatting here follow the commonly
-     * documented FDMS pattern (device ID, receipt type/currency/globalNo,
-     * ISO receipt date, integer total in cents, per-tax breakdown, and the
-     * previous receipt's hash chaining each receipt to the last) but MUST
-     * be checked against the official spec before live use — see the class
-     * docblock.
-     */
-    protected function buildReceiptHashString(int $deviceId, string $receiptType, string $currency, int $receiptGlobalNo, string $receiptDate, int $receiptTotalCents, array $taxes, string $previousHash): string
-    {
-        $parts = [$deviceId, $receiptType, $currency, $receiptGlobalNo, $receiptDate, $receiptTotalCents];
-
-        foreach ($taxes as $tax) {
-            $parts[] = $tax['taxID'];
-            $parts[] = number_format((float) $tax['taxPercent'], 2, '.', '');
-            $parts[] = (int) round(((float) $tax['taxAmount']) * 100);
-        }
-
-        $parts[] = $previousHash;
-
-        return implode('', $parts);
-    }
-
-    protected function signWithDeviceKey(object $settings, string $data): string
-    {
-        $privateKeyPem = file_get_contents($settings->private_key_path);
-        $privateKey = openssl_pkey_get_private($privateKeyPem);
-
-        if ($privateKey === false) {
-            throw new \RuntimeException('Could not load device private key: ' . openssl_error_string());
-        }
-
-        openssl_sign($data, $signature, $privateKey, OPENSSL_ALGO_SHA256);
-
-        return base64_encode($signature);
-    }
-
-    protected function buildQrUrl(object $settings, int $fiscalDayNo, int $receiptGlobalNo, string $hash): string
-    {
-        $baseUrl = $this->baseUrl($settings);
-        $shortCode = substr(preg_replace('/[^A-Za-z0-9]/', '', $hash), 0, 16);
-        return "{$baseUrl}/{$settings->device_id}/{$fiscalDayNo}/{$receiptGlobalNo}/{$shortCode}";
-    }
-
-    /**
-     * Renders a self-contained data: URI (SVG) for the receipt's QR code —
-     * safe to drop straight into an <img src>, no extra request or file needed.
-     * Uses pure-PHP SVG by default so it works reliably on all environments
-     * without requiring the PHP GD or Imagick extensions.
-     */
-    public function renderQrDataUri(string $qrUrl): string
-    {
-        if ($qrUrl === '') {
-            return '';
-        }
-
-        try {
-            return (new QRCode(new QROptions([
-                'outputBase64' => true,
-                'scale'        => 4,
-            ])))->render($qrUrl);
-        } catch (\Throwable $e) {
-            log_message('error', 'renderQrDataUri SVG failed: ' . $e->getMessage());
-        }
-
-        try {
-            return (new QRCode(new QROptions([
-                'outputInterface' => QRGdImagePNG::class,
-                'outputBase64'    => true,
-                'scale'           => 4,
-            ])))->render($qrUrl);
-        } catch (\Throwable $e) {
-            log_message('error', 'renderQrDataUri PNG failed: ' . $e->getMessage());
-        }
-
-        return '';
-    }
-
-    /**
-     * Returns the QR matrix as rows of '0'/'1' characters so the desktop bridge
-     * can print the code as an ESC/POS bitmap on text-only receipt printers.
-     *
-     * @return string[]
-     */
-    public function getQrMatrixRows(string $qrUrl): array
-    {
-        if ($qrUrl === '') {
-            return [];
-        }
-
-        try {
-            $matrix = (new QRCode(new QROptions()))->getQRMatrix();
-            $size   = $matrix->getSize();
-            $rows   = [];
-
-            for ($y = 0; $y < $size; $y++) {
-                $row = '';
-                for ($x = 0; $x < $size; $x++) {
-                    $row .= ($matrix->get($x, $y) & QRMatrix::IS_DARK) !== 0 ? '1' : '0';
+        // Untaxed goods are exempt unless the shop says otherwise.
+        if ($this->getSettings()->untaxed_tax_id === null) {
+            foreach (Receipt_builder::validTaxes($config, $this->now()->format('Y-m-d')) as $tax) {
+                if (! isset($tax['taxPercent'])) {
+                    $changes['untaxed_tax_id'] = (int) $tax['taxID'];
+                    break;
                 }
-                $rows[] = $row;
+            }
+        }
+        $this->settings->updateSettings($changes);
+
+        return $config;
+    }
+
+    /**
+     * @return array<string,mixed>
+     */
+    public function status(): array
+    {
+        return $this->gateway->device($this->device(), 'GET', 'GetStatus');
+    }
+
+    // ------------------------------------------------------------------
+    // Fiscalising sales
+    // ------------------------------------------------------------------
+
+    /**
+     * Called when a sale or return is completed. Gives back what to print.
+     */
+    public function fiscalise(int $saleId, float $total, ?int $creditOf = null): ?array
+    {
+        if (! $this->isEnabled()) {
+            return null;
+        }
+        if ($this->receipts->findBySaleId($saleId) === null) {
+            $this->receipts->insert([
+                'sale_id'       => $saleId, 'sale_total' => $total, 'credit_of_sale_id' => $creditOf, 'status' => 'WAITING',
+                'fiscal_day_no' => 0, 'receipt_counter' => 0, 'currency' => $this->getSettings()->default_currency,
+                'receipt_type'  => $total < 0 ? 'CreditNote' : 'FiscalInvoice',
+            ]);
+        }
+
+        try {
+            $this->issue($this->receipts->findBySaleId($saleId));
+            // The worker sends it within seconds. Without one, do it now, but
+            // don't hold up every sale while ZIMRA can't be reached.
+            if (! (new Background_queue($this->db))->isWorkerRunning()) {
+                $this->send(false);
+            }
+        } catch (Throwable $e) {
+            $this->note($e);
+        }
+
+        return $this->forSale($saleId);
+    }
+
+    /**
+     * One round of background work: close a finished day, number receipts that
+     * were waiting, and send everything that is due.
+     *
+     * @param bool $now Try again at once instead of waiting between attempts
+     */
+    public function work(bool $now = false): void
+    {
+        if (! $this->isEnabled()) {
+            return;
+        }
+
+        try {
+            $day = $this->currentDay();
+            if ($day !== null && ($day->status === 'CLOSING' && ($now || $this->longAgo($day->close_tried_at, 20)) || $this->isDue($day) && ($now || $this->longAgo($day->close_tried_at, 600)))) {
+                $this->closeDay();
             }
 
-            return $rows;
-        } catch (\Throwable $e) {
-            log_message('error', 'getQrMatrixRows failed: ' . $e->getMessage());
-
-            return [];
+            foreach ($this->receipts->withStatus('WAITING') as $receipt) {
+                if ($now || $this->longAgo($receipt->updated_at, 60)) {
+                    $this->issue($receipt);
+                }
+            }
+            $this->send($now);
+            $this->ping();
+        } catch (Throwable $e) {
+            $this->note($e);
         }
     }
 
     /**
-     * Generates a 16-character deterministic verification code in the format
-     * XXXX-XXXX-XXXX-XXXX, styled after TM Pick n Pay Zimbabwe fiscal receipts.
+     * Number and sign one receipt. Problems are written on the receipt.
      */
-    public static function buildReceiptVerificationCode(string $seed): string
+    private function issue(object $receipt): void
     {
-        $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', hash('sha256', $seed)));
-        $code = substr($clean, 0, 16);
-        return implode('-', str_split($code, 4));
-    }
+        try {
+            $this->locked('number', 20, function () use ($receipt): void {
+                $receipt = $this->receipts->find($receipt->id);
+                if ($receipt->status !== 'WAITING') {
+                    return;
+                }
+                $day      = $this->dayForSelling();
+                $settings = $this->getSettings();
+                $config   = $this->config();
+                $now      = $this->now();
+                $original = empty($receipt->credit_of_sale_id) ? null : $this->original((int) $receipt->credit_of_sale_id);
+                $payload  = (new Receipt_builder($this->db))->build(
+                    (int) $receipt->sale_id,
+                    (float) $receipt->sale_total,
+                    $settings,
+                    $config,
+                    $original,
+                    $original === null ? 0.0 : $this->receipts->creditedAgainst((int) $original->sale_id),
+                    $now->format('Y-m-d'),
+                );
 
-    protected function buildVerificationCode(string $hash): string
-    {
-        $clean = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $hash));
-        $code = substr($clean, 0, 16);
-        return implode('-', str_split($code, 4));
-    }
+                $globalNo = (int) $settings->last_receipt_global_no + 1;
+                $counter  = (int) $day->last_receipt_counter + 1;
+                $payload  = [
+                    'receiptCounter'  => $counter,
+                    'receiptGlobalNo' => $globalNo,
+                    // Must be unique over every branch of the taxpayer.
+                    'invoiceNo'   => "POS{$receipt->sale_id}-{$settings->device_id}-{$globalNo}",
+                    'receiptDate' => $this->nextReceiptDate($day, $now)->format(self::DATE),
+                ] + $payload;
 
-    protected function buildTaxBreakdown(array $lines): array
-    {
-        $byTax = [];
-        foreach ($lines as $line) {
-            $key = $line['zimra_tax_id'] . '|' . $line['zimra_tax_percent'];
-            if (!isset($byTax[$key])) {
-                $byTax[$key] = [
-                    'taxID'      => $line['zimra_tax_id'],
-                    'taxPercent' => $line['zimra_tax_percent'],
-                    'taxAmount'  => 0.0,
-                    'salesAmountWithTax' => 0.0,
-                ];
+                $text                              = Signer::receiptString((int) $settings->device_id, $payload, $counter === 1 ? null : $day->last_hash);
+                $hash                              = Signer::hash($text);
+                $signature                         = Signer::sign($text, $this->device()['key']);
+                $payload['receiptDeviceSignature'] = ['hash' => $hash, 'signature' => $signature];
+
+                $this->db->transStart();
+                $this->receipts->update($receipt->id, [
+                    'status'            => 'ISSUED',
+                    'device_id'         => $settings->device_id,
+                    'device_serial'     => $settings->device_serial_no,
+                    'environment'       => $settings->environment,
+                    'fiscal_day_no'     => $day->fiscal_day_no,
+                    'receipt_counter'   => $counter,
+                    'receipt_global_no' => $globalNo,
+                    // Without the lines that were left off.
+                    'sale_total'        => $payload['receiptTotal'],
+                    'receipt_type'      => $payload['receiptType'],
+                    'currency'          => $payload['receiptCurrency'],
+                    'invoice_no'        => $payload['invoiceNo'],
+                    'receipt_date'      => str_replace('T', ' ', $payload['receiptDate']),
+                    'receipt_hash'      => $hash,
+                    'device_signature'  => $signature,
+                    'qr_url'            => Signer::qrUrl($config['qrUrl'], (int) $settings->device_id, $payload['receiptDate'], $globalNo, $signature),
+                    'verification_code' => Signer::verificationCode($signature),
+                    'request_payload'   => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION),
+                    'error_message'     => null,
+                ]);
+                $this->days->update($day->id, ['last_receipt_counter' => $counter, 'last_hash' => $hash]);
+                $this->settings->updateSettings(['last_receipt_global_no' => $globalNo]);
+                $this->db->transComplete();
+                if (! $this->db->transStatus()) {
+                    throw new Zimra_exception('The fiscal receipt could not be saved.');
+                }
+            });
+        } catch (Throwable $e) {
+            $this->receipts->update($receipt->id, [
+                'status'        => $e instanceof Zimra_exception && $e->getCode() === Zimra_exception::NOT_NEEDED ? 'SKIPPED' : 'WAITING',
+                'error_message' => mb_substr($e->getMessage(), 0, 500),
+            ]);
+            if (! $e instanceof Zimra_exception) {
+                log_message('error', "[ZIMRA] Sale {$receipt->sale_id}: " . $e->getMessage());
             }
-            $byTax[$key]['taxAmount'] += (float) $line['tax_amount'];
-            $byTax[$key]['salesAmountWithTax'] += (float) $line['line_total'];
+        }
+    }
+
+    /**
+     * Send numbered receipts one by one. ZIMRA wants them in order with none
+     * missing, so the first one that fails holds back the rest.
+     */
+    private function send(bool $now = true): void
+    {
+        $this->locked('send', 0, function () use ($now): void {
+            foreach ($this->receipts->unsent() as $receipt) {
+                if (! $now && (int) $receipt->attempts > 0 && ! $this->longAgo($receipt->updated_at, min(300, 5 * 2 ** min(6, (int) $receipt->attempts)))) {
+                    return;
+                }
+
+                try {
+                    $this->sendOpening((int) $receipt->fiscal_day_no);
+                    $answer = $this->gateway->device($this->device(), 'POST', 'SubmitReceipt', ['receipt' => json_decode($receipt->request_payload, true)]);
+                } catch (Zimra_exception $e) {
+                    $this->receipts->update($receipt->id, ['attempts' => (int) $receipt->attempts + 1, 'error_message' => mb_substr($e->getMessage(), 0, 500)]);
+
+                    throw $e;
+                }
+
+                $errors = $answer['validationErrors'] ?? [];
+                $this->receipts->update($receipt->id, [
+                    'status'            => 'SUBMITTED',
+                    'zimra_receipt_id'  => $answer['receiptID'] ?? null,
+                    'server_signature'  => json_encode($answer['receiptServerSignature'] ?? null),
+                    'response_payload'  => json_encode($answer),
+                    'validation_errors' => $errors === [] ? null : json_encode($errors),
+                    'error_message'     => $errors === [] ? null : mb_substr('ZIMRA found a problem: ' . implode('; ', array_map(
+                        static fn (array $e): string => ($e['validationErrorColor'] ?? '') . ' ' . ($e['validationErrorCode'] ?? '') . ' ' . ($e['validationErrorDescription'] ?? ''),
+                        $errors,
+                    )), 0, 500),
+                    'submitted_at' => date('Y-m-d H:i:s'),
+                ]);
+                $this->contacted();
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Fiscal days
+    // ------------------------------------------------------------------
+
+    public function currentDay(): ?object
+    {
+        return $this->days->current((int) $this->getSettings()->device_id);
+    }
+
+    /**
+     * Open a fiscal day by hand. The first sale of the day does it by itself.
+     */
+    public function openDay(): object
+    {
+        return $this->locked('number', 20, fn (): object => $this->dayForSelling());
+    }
+
+    private function dayForSelling(): object
+    {
+        $day = $this->currentDay();
+        if ($day !== null && $day->status !== 'CLOSING' && $this->now() >= $this->lastMoment($day)) {
+            $this->closeDay();
+            $day = $this->currentDay();
+        } elseif ($day !== null && $day->status === 'CLOSING') {
+            $this->checkClosing($day);
+            $day = $this->currentDay();
+        }
+        if ($day === null) {
+            return $this->startDay();
+        }
+        if ($day->status === 'CLOSING' || $this->now() >= $this->lastMoment($day)) {
+            throw new Zimra_exception("Waiting for ZIMRA to close fiscal day {$day->fiscal_day_no}.");
         }
 
-        return array_values($byTax);
+        return $day;
     }
 
-    // ------------------------------------------------------------------
-    // HTTP transport
-    // ------------------------------------------------------------------
-
-    protected function requireRegisteredSettings(): object
+    /**
+     * Start the next fiscal day. With no internet the day starts here and
+     * ZIMRA is told as soon as the line is back, before any receipt is sent.
+     */
+    private function startDay(): object
     {
         $settings = $this->getSettings();
-        if ($settings === null || empty($settings->device_id) || empty($settings->certificate_path)) {
-            throw new \RuntimeException('Device is not registered with ZIMRA yet');
-        }
-        return $settings;
-    }
+        $dayNo    = (int) $settings->last_fiscal_day_no + 1;
 
-    protected function authenticatedRequest(string $method, string $path, ?array $payload, object $settings): array
-    {
-        $baseUrl = $this->baseUrl($settings);
-        return $this->request($method, $baseUrl . $path, $payload, [], $settings);
-    }
-
-    /**
-     * @param object|null $settings When provided, the request authenticates
-     *                              via mTLS using the device's stored cert/key.
-     */
-    protected function request(string $method, string $url, ?array $payload, array $extraHeaders, ?object $settings, ?string $activationKey = null): array
-    {
-        $ch = curl_init();
-
-        $headers = array_merge(['Content-Type: application/json', 'Accept: application/json'], array_map(
-            fn ($k, $v) => "$k: $v",
-            array_keys($extraHeaders),
-            $extraHeaders,
-        ));
-
-        if ($activationKey !== null) {
-            $headers[] = 'DeviceActivationKey: ' . $activationKey;
-        }
-
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-
-        if ($settings !== null && !empty($settings->certificate_path) && !empty($settings->private_key_path)) {
-            curl_setopt($ch, CURLOPT_SSLCERT, $settings->certificate_path);
-            curl_setopt($ch, CURLOPT_SSLKEY, $settings->private_key_path);
-        }
-
-        if ($method === 'POST') {
-            curl_setopt($ch, CURLOPT_POST, true);
-            if ($payload !== null) {
-                curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        try {
+            $status = $this->status();
+            if (! in_array($status['fiscalDayStatus'] ?? '', ['FiscalDayClosed', ''], true)) {
+                throw new Zimra_exception('ZIMRA says fiscal day ' . ($status['lastFiscalDayNo'] ?? '?') . ' is already open on this device, but this POS did not open it. '
+                    . 'Another till or tablet is using the same device. Close the day there and give each till its own device.');
+            }
+            $this->refreshConfig();
+            $dayNo = (int) ($status['lastFiscalDayNo'] ?? 0) + 1;
+            // Trust ZIMRA's count unless some of our own receipts are still on their way.
+            if ($this->receipts->unsent() === []) {
+                $this->settings->updateSettings(['last_receipt_global_no' => (int) ($status['lastReceiptGlobalNo'] ?? 0)]);
+            }
+            $this->renewCertificateIfNeeded();
+        } catch (Zimra_exception $e) {
+            if ($e->getCode() !== Zimra_exception::UNREACHABLE || empty($settings->config_json) || empty($settings->last_contact_at)) {
+                throw $e;
             }
         }
 
-        $result = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        curl_close($ch);
+        $now = $this->now();
+        $id  = $this->days->insert([
+            'device_id' => $settings->device_id, 'fiscal_day_no' => $dayNo, 'fiscal_date' => $now->format('Y-m-d'),
+            'status'    => 'OPEN', 'sent' => 0, 'last_receipt_counter' => 0, 'opened_at' => $now->format('Y-m-d H:i:s'),
+        ], true);
+        $this->settings->updateSettings(['last_fiscal_day_no' => $dayNo]);
 
-        if ($curlError) {
-            log_message('error', '[ZIMRA API Error] ' . $method . ' ' . $url . ' - ' . $curlError);
-            return ['ok' => false, 'http_code' => 0, 'message' => 'Network error: ' . $curlError];
+        try {
+            $this->sendOpening($dayNo);
+        } catch (Zimra_exception $e) {
+            if ($e->getCode() !== Zimra_exception::UNREACHABLE) {
+                $this->days->delete($id);
+                $this->settings->updateSettings(['last_fiscal_day_no' => $dayNo - 1]);
+
+                throw $e;
+            }
         }
 
-        $decoded = json_decode((string) $result, true);
-        log_message('info', '[ZIMRA API] ' . $method . ' ' . $url . ' -> HTTP ' . $httpCode);
+        return $this->days->find($id);
+    }
 
-        $ok = $httpCode >= 200 && $httpCode < 300;
+    private function sendOpening(int $dayNo): void
+    {
+        $day = $this->days->where(['device_id' => $this->getSettings()->device_id, 'fiscal_day_no' => $dayNo])->first();
+        if ($day === null || (int) $day->sent === 1) {
+            return;
+        }
+
+        // The last attempt may have reached ZIMRA without the answer reaching us.
+        $status = $this->status();
+        if (($status['fiscalDayStatus'] ?? '') === 'FiscalDayClosed') {
+            $answer = $this->gateway->device($this->device(), 'POST', 'OpenDay', [
+                'fiscalDayNo'     => $dayNo,
+                'fiscalDayOpened' => (new DateTimeImmutable($day->opened_at))->format(self::DATE),
+            ]);
+        } elseif ((int) ($status['lastFiscalDayNo'] ?? 0) !== $dayNo) {
+            throw new Zimra_exception('ZIMRA has a different fiscal day open on this device. Another till or tablet is using the same device.');
+        }
+        $this->days->update($day->id, ['sent' => 1, 'operation_id' => $answer['operationID'] ?? null]);
+        $this->contacted();
+    }
+
+    /**
+     * Send what is left, then hand ZIMRA the signed totals of the day.
+     */
+    public function closeDay(): void
+    {
+        $this->locked('number', 20, function (): void {
+            $day = $this->currentDay();
+            if ($day === null) {
+                throw new Zimra_exception('No fiscal day is open.');
+            }
+            $this->days->update($day->id, ['close_tried_at' => date('Y-m-d H:i:s')]);
+            if ($day->status !== 'CLOSING') {
+                $this->send();
+                if ($this->receipts->unsent() !== []) {
+                    throw new Zimra_exception('Some receipts have not reached ZIMRA yet, so the day cannot be closed.');
+                }
+                $this->sendOpening((int) $day->fiscal_day_no);
+
+                $counters = Signer::sortCounters($this->receipts->countersForDay((int) $day->device_id, (int) $day->fiscal_day_no));
+                $text     = Signer::dayString((int) $day->device_id, (int) $day->fiscal_day_no, $day->fiscal_date, $counters);
+                $this->days->update($day->id, ['status' => 'CLOSING', 'counters_json' => json_encode($counters)]);
+
+                try {
+                    $this->gateway->device($this->device(), 'POST', 'CloseDay', [
+                        'fiscalDayNo'              => (int) $day->fiscal_day_no,
+                        'fiscalDayCounters'        => $counters,
+                        'fiscalDayDeviceSignature' => ['hash' => Signer::hash($text), 'signature' => Signer::sign($text, $this->device()['key'])],
+                        'receiptCounter'           => (int) $day->last_receipt_counter,
+                    ]);
+                } catch (Zimra_exception $e) {
+                    if ($e->getCode() !== Zimra_exception::UNREACHABLE) {
+                        $this->days->update($day->id, ['status' => 'CLOSE_FAILED']);
+                    }
+
+                    throw $e;
+                }
+            }
+
+            // ZIMRA checks the totals in the background.
+            for ($i = 0; $i < 5; $i++) {
+                if ($this->checkClosing($this->days->find($day->id))) {
+                    return;
+                }
+                sleep(1);
+            }
+        });
+    }
+
+    private function checkClosing(object $day): bool
+    {
+        $status = $this->status();
+        $state  = $status['fiscalDayStatus'] ?? '';
+        if ($state === 'FiscalDayCloseInitiated') {
+            return false;
+        }
+        if ($state === 'FiscalDayClosed') {
+            $this->days->update($day->id, ['status' => 'CLOSED', 'closed_at' => date('Y-m-d H:i:s')]);
+            $this->contacted();
+
+            return true;
+        }
+
+        $this->days->update($day->id, ['status' => 'CLOSE_FAILED']);
+
+        throw new Zimra_exception("ZIMRA did not close fiscal day {$day->fiscal_day_no}: " . match ($status['fiscalDayClosingErrorCode'] ?? '') {
+            'BadCertificateSignature'      => 'the signature was not accepted.',
+            'MissingReceipts'              => 'it is missing receipts.',
+            'ReceiptsWithValidationErrors' => 'a receipt has an error. See the receipts marked with a problem, and ask ZIMRA to close the day.',
+            'CountersMismatch'             => 'the totals do not match its own.',
+            default                        => 'it gave no reason. It will be tried again.',
+        });
+    }
+
+    /**
+     * After this moment ZIMRA allows no more receipts in the day.
+     */
+    private function lastMoment(object $day): DateTimeImmutable
+    {
+        $hours = (int) ($this->config()['taxPayerDayMaxHrs'] ?? 24) ?: 24;
+
+        return $this->local($day->opened_at)->modify("+{$hours} hours")->modify('-1 minute');
+    }
+
+    /**
+     * Whether the shop's closing time has passed since the day was opened.
+     */
+    private function isDue(object $day): bool
+    {
+        $opened  = $this->local($day->opened_at);
+        $closing = new DateTimeImmutable($opened->format('Y-m-d ') . ($this->getSettings()->day_close_time ?: '23:30'), $opened->getTimezone());
+        if ($closing <= $opened) {
+            $closing = $closing->modify('+1 day');
+        }
+
+        return $this->now() >= min($closing, $this->lastMoment($day));
+    }
+
+    // ------------------------------------------------------------------
+    // Printing
+    // ------------------------------------------------------------------
+
+    /**
+     * Everything a fiscal receipt must show, or null when the sale has none.
+     */
+    public function forSale(int $saleId): ?array
+    {
+        $receipt = $this->receipts->findBySaleId($saleId);
+        if ($receipt === null || $receipt->status === 'SKIPPED') {
+            return null;
+        }
+        if ($receipt->status === 'WAITING') {
+            return ['success' => false, 'message' => $receipt->error_message];
+        }
+
+        $config   = $this->config();
+        $payload  = json_decode($receipt->request_payload, true);
+        $original = $payload['receiptType'] === 'CreditNote' ? $this->original((int) $receipt->credit_of_sale_id) : null;
+        $address  = $config['deviceBranchAddress'] ?? [];
 
         return [
-            'ok'        => $ok,
-            'http_code' => $httpCode,
-            'data'      => $decoded ?: [],
-            'message'   => $decoded['message'] ?? $decoded['error'] ?? ($ok ? 'OK' : "HTTP {$httpCode}"),
-            'raw'       => $result,
+            'success'       => true,
+            'test'          => $receipt->environment !== 'production',
+            'title'         => $payload['receiptType'] === 'CreditNote' ? 'CREDIT NOTE' : (empty($config['vatNumber']) ? 'FISCAL INVOICE' : 'FISCAL TAX INVOICE'),
+            'taxpayer'      => $config['taxPayerName'] ?? '',
+            'tin'           => $config['taxPayerTIN'] ?? '',
+            'vat_number'    => $config['vatNumber'] ?? '',
+            'branch'        => $config['deviceBranchName'] ?? '',
+            'address'       => implode(', ', array_filter([trim(($address['houseNo'] ?? '') . ' ' . ($address['street'] ?? '')), $address['city'] ?? '', $address['province'] ?? ''])),
+            'buyer'         => $payload['buyerData'] ?? null,
+            'invoice_no'    => $receipt->receipt_counter . '/' . $receipt->receipt_global_no,
+            'reference'     => $receipt->invoice_no,
+            'fiscal_day_no' => $receipt->fiscal_day_no,
+            'device_serial' => $receipt->device_serial,
+            'device_id'     => $receipt->device_id,
+            'date'          => (new DateTimeImmutable($receipt->receipt_date))->format('d/m/Y H:i'),
+            'currency'      => $payload['receiptCurrency'],
+            'total'         => $payload['receiptTotal'],
+            'item_count'    => array_sum(array_column($payload['receiptLines'], 'receiptLineQuantity')),
+            'left_off'      => array_column($this->db->table('sales_items')->select('items.name')->join('items', 'items.item_id = sales_items.item_id')
+                ->where(['sale_id' => $saleId, 'sales_items.fiscal' => 0])->orderBy('line')->get()->getResultArray(), 'name'),
+            'taxes' => empty($config['vatNumber']) ? [] : array_map(static fn (array $tax): array => [
+                'label' => isset($tax['taxPercent']) ? 'VAT ' . (float) $tax['taxPercent'] . '%' : 'VAT Exempt',
+                'net'   => $tax['salesAmountWithTax'] - $tax['taxAmount'],
+                'tax'   => $tax['taxAmount'],
+                'gross' => $tax['salesAmountWithTax'],
+            ], $payload['receiptTaxes']),
+            'note'     => $payload['receiptNotes'] ?? '',
+            'credited' => $original === null ? null : [
+                'invoice_no' => $original->receipt_global_no,
+                'reference'  => $original->invoice_no,
+                'date'       => (new DateTimeImmutable($original->receipt_date))->format('d/m/Y H:i'),
+            ],
+            'verification_code' => implode('-', str_split($receipt->verification_code, 4)),
+            'qr_url'            => $receipt->qr_url,
+            'verify_at'         => substr($receipt->qr_url, 0, -44),
         ];
+    }
+
+    /**
+     * A fiscal receipt is a tax record. It can be returned, but not deleted.
+     */
+    public function isIssued(int $saleId): bool
+    {
+        return in_array($this->receipts->findBySaleId($saleId)?->status, ['ISSUED', 'SUBMITTED'], true);
+    }
+
+    public function renderQrDataUri(string $text): string
+    {
+        return $text === '' ? '' : (new QRCode(new QROptions(['outputBase64' => true, 'scale' => 4])))->render($text);
+    }
+
+    /**
+     * The QR code as rows of 0 and 1, which the desktop app sends to receipt
+     * printers that only take text and bitmaps.
+     *
+     * @return list<string>
+     */
+    public function getQrMatrixRows(string $text): array
+    {
+        if ($text === '') {
+            return [];
+        }
+        $matrix = (new QRCode(new QROptions()))->addByteSegment($text)->getQRMatrix();
+        $size   = $matrix->getSize();
+        $rows   = [];
+
+        for ($y = 0; $y < $size; $y++) {
+            $row = '';
+
+            for ($x = 0; $x < $size; $x++) {
+                $row .= $matrix->check($x, $y) ? '1' : '0';
+            }
+            $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    private function assertCanChangeDevice(): void
+    {
+        if ($this->receipts->unsent() !== [] || $this->isRegistered() && $this->currentDay() !== null) {
+            throw new Zimra_exception('Close the fiscal day first. Receipts of the current device must reach ZIMRA before it is replaced.');
+        }
+    }
+
+    private function saveDevice(array $device, string $serialNo, string $certificate, string $key): void
+    {
+        if ($certificate === '' || ! openssl_x509_check_private_key($certificate, $key)) {
+            throw new Zimra_exception('The certificate and the private key do not belong together.');
+        }
+        $before = $this->getSettings();
+        $same   = (int) $before->device_id === $device['device_id'] && $before->environment === $device['environment'];
+
+        $this->settings->updateSettings([
+            'enabled'              => 0,
+            'environment'          => $device['environment'],
+            'device_id'            => $device['device_id'],
+            'device_serial_no'     => $serialNo,
+            'device_model_name'    => $device['model'],
+            'device_model_version' => $device['version'],
+            'certificate'          => $this->encrypt($certificate),
+            'private_key'          => $this->encrypt($key),
+            'registered_at'        => date('Y-m-d H:i:s'),
+            'config_json'          => null,
+            'last_error'           => null,
+            'last_contact_at'      => null,
+        ] + ($same ? [] : ['last_fiscal_day_no' => 0, 'last_receipt_global_no' => 0, 'untaxed_tax_id' => null]));
+        $this->refreshConfig();
+    }
+
+    /**
+     * ZIMRA certificates run out. Replace this one a month before that.
+     */
+    private function renewCertificateIfNeeded(): void
+    {
+        $device = $this->device();
+        $until  = (openssl_x509_parse($device['certificate']) ?: [])['validTo_time_t'] ?? PHP_INT_MAX;
+        if ($until - time() > 30 * DAY) {
+            return;
+        }
+
+        try {
+            $new    = Signer::newKey((string) $this->getSettings()->device_serial_no, $device['device_id']);
+            $answer = $this->gateway->device($device, 'POST', 'IssueCertificate', ['certificateRequest' => $new['csr']]);
+            if (openssl_x509_check_private_key((string) ($answer['certificate'] ?? ''), $new['key'])) {
+                $this->settings->updateSettings(['certificate' => $this->encrypt($answer['certificate']), 'private_key' => $this->encrypt($new['key'])]);
+            }
+        } catch (Throwable $e) {
+            $this->note($e);
+        }
+    }
+
+    /**
+     * ZIMRA wants to hear that a device is switched on.
+     */
+    private function ping(): void
+    {
+        $settings = $this->getSettings();
+        if ($this->currentDay() !== null && $this->longAgo($settings->last_contact_at, 300) && $this->longAgo($settings->updated_at, 60)) {
+            $this->gateway->device($this->device(), 'POST', 'Ping');
+            $this->contacted();
+        }
+    }
+
+    private function original(int $saleId): ?object
+    {
+        $row    = $this->receipts->findBySaleId($saleId);
+        $usable = $row !== null && ($row->status === 'WAITING' || $row->environment === $this->getSettings()->environment);
+        if ($usable) {
+            return $row;
+        }
+
+        // Sold before fiscalisation was switched on, or only on the test system.
+        return $this->db->table('sales')->where('sale_id', $saleId)->countAllResults() > 0
+            ? (object) ['status' => 'SKIPPED', 'sale_id' => $saleId]
+            : null;
+    }
+
+    /**
+     * @return array{device_id:int,environment:string,model:string,version:string,certificate:string,key:string}
+     */
+    private function device(): array
+    {
+        $settings = $this->getSettings();
+        if (! $this->isRegistered()) {
+            throw new Zimra_exception('This POS is not registered with ZIMRA yet.');
+        }
+
+        return [
+            'device_id'   => (int) $settings->device_id,
+            'environment' => $settings->environment,
+            'model'       => (string) $settings->device_model_name,
+            'version'     => (string) $settings->device_model_version,
+            'certificate' => $this->decrypt($settings->certificate),
+            'key'         => $this->decrypt($settings->private_key),
+        ];
+    }
+
+    private function encrypt(string $text): string
+    {
+        try {
+            return base64_encode(Services::encrypter()->encrypt($text));
+        } catch (Throwable) {
+            throw new Zimra_exception('This install has no encryption key, so the ZIMRA key cannot be stored safely. Set encryption.key first.');
+        }
+    }
+
+    private function decrypt(string $text): string
+    {
+        try {
+            return Services::encrypter()->decrypt(base64_decode($text, true));
+        } catch (Throwable) {
+            throw new Zimra_exception('The stored ZIMRA key cannot be read because the encryption key of this install has changed. Set the device up again.');
+        }
+    }
+
+    /**
+     * Tills share one sequence of numbers, so only one may use it at a time.
+     */
+    private function locked(string $name, int $wait, callable $work): mixed
+    {
+        $lock = "CONCAT(DATABASE(), '_zimra_{$name}')";
+        if ((int) $this->db->query("SELECT GET_LOCK({$lock}, {$wait}) AS ok")->getRow()->ok !== 1) {
+            if ($wait === 0) {
+                return null;
+            }
+
+            throw new Zimra_exception('Another till is busy with ZIMRA.');
+        }
+
+        try {
+            return $work();
+        } finally {
+            $this->db->query("SELECT RELEASE_LOCK({$lock})");
+        }
+    }
+
+    /**
+     * ZIMRA works in Zimbabwean time, whatever the computer is set to.
+     */
+    protected function now(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('now', new DateTimeZone('Africa/Harare'));
+    }
+
+    private function local(string $time): DateTimeImmutable
+    {
+        return new DateTimeImmutable($time, new DateTimeZone('Africa/Harare'));
+    }
+
+    /**
+     * Each receipt must be later than the one before it and than the opening
+     * of the day, even when two are made in the same second.
+     */
+    private function nextReceiptDate(object $day, DateTimeImmutable $now): DateTimeImmutable
+    {
+        $last = $this->receipts->where(['device_id' => $day->device_id, 'receipt_date !=' => null])->orderBy('receipt_global_no', 'DESC')->first();
+
+        return max($now, $this->local($day->opened_at)->modify('+1 second'), $last === null ? $now : $this->local($last->receipt_date)->modify('+1 second'));
+    }
+
+    private function longAgo(?string $time, int $seconds): bool
+    {
+        return empty($time) || time() - strtotime($time) >= $seconds;
+    }
+
+    private function contacted(): void
+    {
+        $this->settings->updateSettings(['last_contact_at' => date('Y-m-d H:i:s'), 'last_error' => null]);
+    }
+
+    private function note(Throwable $e): void
+    {
+        $this->settings->updateSettings(['last_error' => mb_substr($e->getMessage(), 0, 500)]);
+        log_message($e instanceof Zimra_exception ? 'warning' : 'error', '[ZIMRA] ' . $e->getMessage());
     }
 }

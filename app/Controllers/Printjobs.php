@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Libraries\BeamlinkSync;
 use App\Libraries\Print_ink_estimator;
+use App\Libraries\Print_performance;
 use App\Libraries\Print_shop;
 use App\Models\Customer;
 use App\Models\Item;
@@ -313,7 +314,8 @@ class Printjobs extends Secure_Controller
         if ($problem !== null) {
             return redirect()->to($id > 0 ? '/printjobs/edit/' . $id : '/printjobs/new')->withInput()->with('error', $problem);
         }
-        $deadline = $deadline === null ? null : date('Y-m-d H:i:s', $deadline);
+        $deadline   = $deadline === null ? null : date('Y-m-d H:i:s', $deadline);
+        $difficulty = (int) $this->request->getPost('difficulty');
 
         $input = [
             'job_type'    => $this->request->getPost('job_type'),
@@ -375,14 +377,20 @@ class Printjobs extends Secure_Controller
                 if (! $this->printJob->find($id)) {
                     return redirect()->to('/printjobs')->with('error', 'This print job no longer exists.');
                 }
+                if ($difficulty !== 0) {
+                    $this->printShop->setDifficulty($id, $difficulty, $this->personId(), $this->isManager());
+                }
                 $this->printJob->update($id, $input);
                 $this->printShop->record($id, 'edited', $this->personId());
                 $this->printShop->queueErpUpdate($id);
             } else {
+                if ($difficulty !== 0) {
+                    $input['difficulty'] = $difficulty;
+                }
                 $id = (int) $this->printShop->create($input, $this->personId())->id;
             }
         } catch (DomainException $e) {
-            return redirect()->to('/printjobs')->with('error', $e->getMessage());
+            return redirect()->to($id > 0 ? '/printjobs/edit/' . $id : '/printjobs/new')->withInput()->with('error', $e->getMessage());
         }
 
         return redirect()->to('/printjobs/view/' . $id)->with('message', lang('Printjobs.saved'));
@@ -393,7 +401,36 @@ class Printjobs extends Secure_Controller
      */
     public function accept(int $id = 0): ResponseInterface
     {
-        return $this->respond(fn () => $this->printShop->accept($id, $this->personId()));
+        $difficulty = $this->request->getPost('difficulty');
+
+        return $this->respond(fn () => $this->printShop->accept($id, $this->personId(), empty($difficulty) ? null : (int) $difficulty));
+    }
+
+    /**
+     * POST /printjobs/difficulty/(:num) — say how hard a job is, 1 to 10
+     */
+    public function difficulty(int $id = 0): ResponseInterface
+    {
+        return $this->respond(fn () => $this->printShop->setDifficulty($id, (int) $this->request->getPost('difficulty'), $this->personId(), $this->isManager()));
+    }
+
+    /**
+     * GET /printjobs/performance — who finished what. Managers (the "employees"
+     * report permission) see everyone; a worker sees their own work.
+     */
+    public function performance(): string
+    {
+        $from    = $this->dateFrom('from', date('Y-m-01'));
+        $to      = $this->dateFrom('to', date('Y-m-d'));
+        $manager = $this->isManager();
+
+        return view('printjobs/performance', [
+            'title'         => $manager ? 'Print worker performance' : 'My performance',
+            'from'          => $from,
+            'to'            => $to,
+            'sees_everyone' => $manager,
+            'workers'       => (new Print_performance())->workers($from, $to, $manager ? null : $this->personId()),
+        ]);
     }
 
     /**
@@ -411,11 +448,10 @@ class Printjobs extends Secure_Controller
      */
     public function history(): string
     {
-        $valid = static fn (?string $date, string $default): string => $date !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : $default;
-        $data  = [
+        $data = [
             'title' => 'Print job history',
-            'from'  => $valid($this->request->getGet('from'), date('Y-m-d', strtotime('-30 days'))),
-            'to'    => $valid($this->request->getGet('to'), date('Y-m-d')),
+            'from'  => $this->dateFrom('from', date('Y-m-d', strtotime('-30 days'))),
+            'to'    => $this->dateFrom('to', date('Y-m-d')),
             'event' => (string) $this->request->getGet('event'),
             'term'  => trim((string) $this->request->getGet('q')),
         ];
@@ -569,6 +605,18 @@ class Printjobs extends Secure_Controller
         }
 
         return redirect()->to('/printjobs')->with('message', 'Print job deleted.');
+    }
+
+    private function dateFrom(string $field, string $default): string
+    {
+        $date = $this->request->getGet($field);
+
+        return is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}$/D', $date) === 1 ? $date : $default;
+    }
+
+    private function isManager(): bool
+    {
+        return $this->employee->has_grant('reports_employees', $this->personId());
     }
 
     private function personId(): int

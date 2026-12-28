@@ -23,6 +23,7 @@ class Sale_libPaymentTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        bcscale(0);    // A web request in an earlier test may have changed it.
 
         // Inject mock OSPOS config so Sale_lib constructor and helpers don't need real settings
         $ospos           = new OSPOS();

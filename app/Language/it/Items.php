@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Archivio Codice a Barre",
     "update"                             => "Aggiorna Articolo",
     "use_inventory_menu"                 => "Usa Menu Inventario",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

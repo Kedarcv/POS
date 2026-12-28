@@ -2,6 +2,7 @@
 /**
  * @var string $controller_name
  * @var string $table_headers
+ * @var bool $can_see_sales
  * @var array $filters
  * @var array $selected_filters
  * @var array $config
@@ -50,6 +51,9 @@
     <button onclick="printdoc()" class="btn btn-info btn-sm pull-right">
         <span class="glyphicon glyphicon-print">&nbsp;</span><?= lang('Common.print') ?>
     </button>
+    <?php if ($can_see_sales) { ?>
+        <a href="<?= site_url('reports/end_of_day') ?>" class="btn btn-info btn-sm pull-right"><span class="glyphicon glyphicon-list-alt">&nbsp;</span><?= lang('Reports.end_of_day') ?></a>
+    <?php } ?>
     <button class="btn btn-info btn-sm pull-right modal-dlg" data-btn-submit="<?= lang('Common.submit') ?>" data-href="<?= "$controller_name/view" ?>" title="<?= lang(ucfirst($controller_name) . ".new") ?>">
         <span class="glyphicon glyphicon-tags">&nbsp;</span><?= lang(esc(ucfirst($controller_name)) . '.new')    // TODO: String Interpolation ?>
     </button>

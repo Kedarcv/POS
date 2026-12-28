@@ -44,20 +44,11 @@ $contact = implode(' | ', array_filter([
 ], static fn ($value) => $value !== '' && $value !== null));
 
 $zimraLib = new Zimra_lib();
-$isFiscalized = !empty($zimra['success']);
-$saleNumeric = preg_replace('/[^0-9]/', '', (string)$saleId);
-
-if ($isFiscalized) {
-    $qrUrl = $zimra['qr_url'] ?? '';
-    $verificationCode = $zimra['verification_code'] ?? '';
-} else {
-    $seed = $saleId . '|' . $total . '|' . $transactionTime;
-    $verificationCode = Zimra_lib::buildReceiptVerificationCode($seed);
-    $qrUrl = site_url('sales/receipt/' . $saleNumeric);
-}
-
-$qrDataUri = $qrUrl !== '' ? $zimraLib->renderQrDataUri($qrUrl) : '';
-$qrMatrixRows = $qrUrl !== '' ? $zimraLib->getQrMatrixRows($qrUrl) : [];
+$isFiscal = !empty($zimra['success']);
+$qrUrl = $isFiscal ? $zimra['qr_url'] : '';
+$qrDataUri = $zimraLib->renderQrDataUri($qrUrl);
+$qrMatrixRows = $zimraLib->getQrMatrixRows($qrUrl);
+$wrap = static fn (string $text): array => explode("\n", wordwrap($text, $width, "\n", true));
 $discountPercent = $subtotal > 0 ? round(abs($discount) / $subtotal * 100, 1) : 0;
 $onlySaleCheck = false;
 
@@ -75,9 +66,46 @@ $lines[] = $center($companyName);
 if ($contact !== '') {
     $lines[] = $center($contact);
 }
+if ($isFiscal) {
+    // What ZIMRA requires on a fiscal receipt (API specification, section 10).
+    foreach (array_filter([
+        $zimra['test'] ? '*** TEST - NOT A TAX INVOICE ***' : '',
+        $zimra['taxpayer'],
+        'TIN: ' . $zimra['tin'],
+        $zimra['vat_number'] !== '' ? 'VAT No: ' . $zimra['vat_number'] : '',
+        $zimra['branch'],
+        $zimra['address'],
+    ]) as $text) {
+        foreach ($wrap((string) $text) as $part) {
+            $lines[] = $center($part);
+        }
+    }
+    $lines[] = $rule;
+    $lines[] = $center($zimra['title']);
+    $lines[] = $rule;
+    if ($zimra['buyer'] !== null) {
+        array_push($lines, 'Buyer', ...$wrap($zimra['buyer']['buyerRegisterName']));
+        $lines[] = 'TIN: ' . $zimra['buyer']['buyerTIN'];
+        $lines[] = $rule;
+    }
+    $lines[] = $meta('Invoice No: ' . $zimra['invoice_no'], 'Fiscal day No: ' . $zimra['fiscal_day_no']);
+    $lines[] = 'Customer ref: ' . $zimra['reference'];
+    $lines[] = 'Device Serial No: ' . $zimra['device_serial'];
+    $lines[] = $meta('Device ID: ' . $zimra['device_id'], $zimra['date']);
+    if ($zimra['credited'] !== null) {
+        $lines[] = 'Credited invoice: ' . $zimra['credited']['invoice_no'] . '  ' . $zimra['credited']['date'];
+        $lines[] = 'Customer ref: ' . $zimra['credited']['reference'];
+    }
+}
 $lines[] = $rule;
 $lines[] = $meta('RECEIPT #  ' . $saleId, $transactionTime);
 $lines[] = $meta('Cashier: ' . $employeeName, $customerName !== '' ? 'Customer: ' . $customerName : '');
+if (!empty($return)) {
+    $lines[] = strtoupper(lang('Sales.return')) . ($return['of'] === null ? '' : ' - POS ' . $return['of']);
+    if ($return['reason'] !== '') {
+        $lines[] = $return['reason'];
+    }
+}
 $lines[] = $rule;
 $lines[] = $columns('ITEM', 'QTY', 'AMOUNT');
 $lines[] = $rule;
@@ -136,8 +164,26 @@ foreach ($payments as $payment) {
 }
 
 $lines[] = $pair($changeLabel, to_currency(abs($amount_change)));
-$lines[] = $rule;
-$lines[] = 'VERIFY CODE: ' . $verificationCode;
+if ($isFiscal) {
+    $lines[] = $rule;
+    $lines[] = $pair(($zimra['left_off'] === [] ? 'Total ' : 'Fiscal total ') . $zimra['currency'], number_format($zimra['total'], 2));
+    $lines[] = $pair('Number of items', (string) (float) $zimra['item_count']);
+    foreach ($zimra['taxes'] as $tax) {
+        $lines[] = $rule;
+        $lines[] = $pair('Net amount', number_format($tax['net'], 2));
+        $lines[] = $pair($tax['label'], number_format($tax['tax'], 2));
+        $lines[] = $pair('Gross amount', number_format($tax['gross'], 2));
+    }
+    if ($zimra['left_off'] !== []) {
+        array_push($lines, $rule, ...$wrap(lang('Sales.fiscal_left_off') . ' ' . implode(', ', $zimra['left_off'])));
+    }
+    if ($zimra['note'] !== '') {
+        array_push($lines, $rule, ...$wrap($zimra['note']));
+    }
+    array_push($lines, $rule, $center('Verification code'), $center($zimra['verification_code']), $center('Check this receipt at'), $center($zimra['verify_at']));
+} elseif (isset($zimra)) {
+    array_push($lines, $rule, ...$wrap(lang('Sales.fiscal_waiting')));
+}
 
 $footerLines = [
     $rule,
@@ -154,10 +200,14 @@ $footerLines = [
     @media print {
         body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
         #receipt_wrapper { width: 80mm !important; max-width: 80mm !important; margin: 0 !important; padding: 0 !important; }
-        #receipt_qr { display: none !important; }
+        /* The desktop app sends the code to the printer itself. */
+        .prints-raw-qr #receipt_qr { display: none !important; }
     }
 </style>
 <script>
+    if (/Electron/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('prints-raw-qr');
+    }
     window.receiptQrMatrix = <?= json_encode($qrMatrixRows) ?>;
 </script>
 
@@ -166,7 +216,7 @@ $footerLines = [
     <pre style="font-family: 'Courier New', Courier, monospace; font-size: <?= $fontSize ?>px; line-height: 1.05; margin: 0; white-space: pre; text-align: left;"><?= esc(implode("\n", $footerLines)) ?></pre>
     <?php if ($qrDataUri !== '') { ?>
         <div id="receipt_qr" style="margin: 2px auto; text-align: center;">
-            <img src="<?= $qrDataUri ?>" alt="Receipt verification QR code" style="width: 90px; height: 90px; display: block; margin: 0 auto;">
+            <img src="<?= $qrDataUri ?>" alt="ZIMRA QR code" style="width: 34mm; height: 34mm; display: block; margin: 0 auto;">
         </div>
     <?php } ?>
 </div>

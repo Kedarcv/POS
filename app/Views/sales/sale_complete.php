@@ -13,6 +13,7 @@
  * @var array $cart
  * @var bool  $auto_print
  * @var int   $print_job_count
+ * @var array|null $zimra
  */
 $paid = array_sum(array_map(static fn (array $p): float => empty($p['cash_adjustment']) ? (float) $p['payment_amount'] : 0, $payments));
 ?>
@@ -29,6 +30,10 @@ $paid = array_sum(array_map(static fn (array $p): float => empty($p['cash_adjust
 
         <?php if ($amount_change > 0) { ?>
             <div class="sale-done-change"><?= lang('Sales.change_to_give') ?> <strong><?= to_currency($amount_change) ?></strong></div>
+        <?php } ?>
+
+        <?php if (isset($zimra) && ! $zimra['success']) { ?>
+            <div class="alert alert-warning"><?= lang('Sales.fiscal_waiting') ?><br><small><?= esc($zimra['message'] ?? '') ?></small></div>
         <?php } ?>
 
         <div class="till-status" id="print_status" role="status" hidden></div>

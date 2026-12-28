@@ -6,6 +6,7 @@ use App\Libraries\Barcode_lib;
 use App\Libraries\Ecocash_lib;
 use App\Libraries\Layby_lib;
 use App\Libraries\Print_shop;
+use App\Libraries\Returns;
 use App\Libraries\Till_payments;
 use App\Libraries\Email_lib;
 use App\Libraries\Sale_lib;
@@ -53,6 +54,7 @@ class Sales extends Secure_Controller
     private Stock_location $stock_location;
     private Zimra_lib $zimra_lib;
     private Till_payments $till_payments;
+    private Returns $returns;
     private array $config;
 
     public function __construct()
@@ -67,6 +69,7 @@ class Sales extends Secure_Controller
         $this->token_lib = new Token_lib();
         $this->zimra_lib = new Zimra_lib();
         $this->till_payments = new Till_payments();
+        $this->returns = new Returns();
         $this->config = config(OSPOS::class)->settings;
 
         $this->customer = model(Customer::class);
@@ -265,6 +268,7 @@ class Sales extends Secure_Controller
     public function postChangeMode(): ResponseInterface|string
     {
         $mode = $this->request->getPost('mode', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $this->sale_lib->cross_to((string) $mode);
         $this->sale_lib->set_mode($mode);
 
         if ($mode == 'sale') {
@@ -561,6 +565,10 @@ class Sales extends Secure_Controller
             return lang('Sales.must_enter_numeric');
         }
 
+        if ($this->sale_lib->get_mode() === 'return' && ($problem = $this->return_problem()) !== null) {
+            return $problem;
+        }
+
         $amount    = (string) parse_decimals($this->request->getPost('amount_tendered'));
         $direction = $this->sale_lib->get_mode() === 'return' ? -1 : 1;
         $is_free   = bccomp($this->sale_lib->get_total(), '0', totals_decimals()) === 0;
@@ -641,7 +649,7 @@ class Sales extends Secure_Controller
         $item_location = $this->sale_lib->get_sale_location();
 
         if ($mode == 'return' && $this->sale->isValidReceipt($item_id_or_number_or_item_kit_or_receipt)) {
-            $this->sale_lib->return_entire_sale($item_id_or_number_or_item_kit_or_receipt);
+            return $this->open_return($item_id_or_number_or_item_kit_or_receipt);
         } elseif ($this->item_kit->is_valid_item_kit($item_id_or_number_or_item_kit_or_receipt)) {
             // Add kit item to order if one is assigned
             $pieces = explode(' ', $item_id_or_number_or_item_kit_or_receipt);
@@ -687,6 +695,87 @@ class Sales extends Secure_Controller
         }
 
         return $this->reload($data);
+    }
+
+    /**
+     * Take goods back from a sale: its number, "POS 12" or an invoice number.
+     *
+     * @noinspection PhpUnused
+     */
+    public function postReturnFrom(): ResponseInterface|string
+    {
+        $receipt = trim((string) $this->request->getPost('receipt'));
+        if (ctype_digit($receipt)) {
+            $receipt = 'POS ' . $receipt;
+        }
+        if ($this->sale_lib->get_mode() !== 'return' || ! $this->sale->isValidReceipt($receipt)) {
+            return $this->reload(['error' => lang('Sales.return_not_found')]);
+        }
+
+        return $this->open_return($receipt);
+    }
+
+    private function open_return(string $receipt): ResponseInterface|string
+    {
+        $sale_id = (int) explode(' ', trim($receipt))[1];
+        $refused = $this->returns->refuse($sale_id);
+        if ($refused !== null) {
+            return $this->reload(['error' => $refused]);
+        }
+        $this->sale_lib->empty_payments();
+        $this->sale_lib->clear_return();
+        $this->sale_lib->return_entire_sale('POS ' . $sale_id);
+
+        return $this->reload();
+    }
+
+    /**
+     * Why the goods came back.
+     *
+     * @noinspection PhpUnused
+     */
+    public function postSetReturn(): ResponseInterface
+    {
+        $reason = (string) $this->request->getPost('reason');
+        $known  = in_array($reason, Returns::REASONS, true) && $this->sale_lib->get_mode() === 'return';
+        if ($known) {
+            $this->sale_lib->set_return_reason($reason, mb_substr(trim((string) $this->request->getPost('note')), 0, 255));
+        }
+
+        return $this->response->setJSON(['success' => $known]);
+    }
+
+    /**
+     * @noinspection PhpUnused
+     */
+    public function postSetRestock(int $line): ResponseInterface
+    {
+        return $this->response->setJSON(['success' => $this->sale_lib->set_restock($line, $this->request->getPost('restock') === '1')]);
+    }
+
+    private function return_of(): ?int
+    {
+        return ((int) $this->session->get('sales_return_of')) ?: null;
+    }
+
+    private function return_problem(): ?string
+    {
+        return $this->returns->check(
+            $this->sale_lib->get_cart(),
+            $this->return_of(),
+            $this->session->get('sales_return_reason'),
+            (string) $this->session->get('sales_return_note'),
+        );
+    }
+
+    /**
+     * Whether a line in the cart gets a ZIMRA fiscal receipt.
+     *
+     * @noinspection PhpUnused
+     */
+    public function postSetFiscal(int $line): ResponseInterface
+    {
+        return $this->response->setJSON(['success' => $this->sale_lib->set_fiscal($line, $this->request->getPost('fiscal') === '1')]);
     }
 
     /**
@@ -974,7 +1063,7 @@ class Sales extends Secure_Controller
                 } else {
                     $this->after_sale($data['sale_id_num'], $data);
                     $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
-                    $data['zimra'] = $this->fiscalize_sale($data['sale_id_num'], $data['total']);
+                    $data['zimra'] = $this->fiscalize_sale((int) $data['sale_id_num'], $data['total']);
                     $this->sale_lib->clear_all();
                     return view('sales/' . $invoice_view, $data);
                 }
@@ -1056,7 +1145,27 @@ class Sales extends Secure_Controller
                 $sale_type = SALE_TYPE_POS;
             }
 
-            $data['sale_id_num'] = $this->sale->save_value($sale_id, $data['sale_status'], $data['cart'], $customer_id, $employee_id, $data['comments'], $invoice_number, $work_order_number, $quote_number, $sale_type, $data['payments'], $data['dinner_table'], $tax_details);
+            $problem             = null;
+            $data['sale_id_num'] = $this->returns->oneAtATime($this->return_of(), function () use (&$data, &$problem, &$tax_details, $sale_id, $customer_id, $employee_id, $invoice_number, $work_order_number, $quote_number, $sale_type): int {
+                $return = [];
+                if ($sale_type === SALE_TYPE_RETURN) {
+                    $problem = $this->return_problem();
+                    if ($problem !== null) {
+                        return NEW_ENTRY;
+                    }
+                    $return = [
+                        'return_of'     => $this->return_of(),
+                        'return_reason' => $this->session->get('sales_return_reason'),
+                        'return_note'   => $this->session->get('sales_return_note') ?: null,
+                    ];
+                }
+
+                return $this->sale->save_value($sale_id, $data['sale_status'], $data['cart'], $customer_id, $employee_id, $data['comments'], $invoice_number, $work_order_number, $quote_number, $sale_type, $data['payments'], $data['dinner_table'], $tax_details, $return);
+            });
+            if ($problem !== null) {
+                return $this->reload(['error' => $problem]);
+            }
+            $data['return'] = $this->returns->onReceipt($data['sale_id_num']);
 
             $data['sale_id'] = 'POS ' . $data['sale_id_num'];
 
@@ -1068,7 +1177,7 @@ class Sales extends Secure_Controller
             } else {
                 $this->after_sale($data['sale_id_num'], $data);
                 $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
-                $data['zimra'] = $this->fiscalize_sale($data['sale_id_num'], $data['total']);
+                $data['zimra'] = $this->fiscalize_sale((int) $data['sale_id_num'], $data['total']);
 
                 // Validate receipt template to prevent path traversal
                 $receipt_template = $this->config['receipt_template'] ?? '';
@@ -1147,19 +1256,22 @@ class Sales extends Secure_Controller
      * Submits a completed sale to ZIMRA's FDMS for fiscalisation, if
      * enabled. Never allowed to block or fail the sale itself — a network
      * or FDMS outage must not stop the till from operating; the receipt
-     * is queued and retried later (see Zimra::postRetry).
+     * is queued and sent later by the background worker.
      *
-     * @return array|null Fiscalisation result for the receipt view (QR/verification code), or null if not enabled.
+     * @return array|null What the receipt must show (see Zimra_lib::forSale()), or null if not enabled.
      */
-    private function fiscalize_sale(int $sale_id, float $total): ?array
+    private function fiscalize_sale(int $sale_id, string|float $total): ?array
     {
-        if (!$this->zimra_lib->isEnabled()) {
+        $total = (float) $total;
+        if (! $this->zimra_lib->isEnabled()) {
             return null;
         }
 
         try {
-            $payload = $this->zimra_lib->buildSalePayloadFromPersistedSale($sale_id, $total);
-            return $this->zimra_lib->fiscalizeSale($payload);
+            $original = $this->session->get('sales_return_of');
+            $this->session->remove('sales_return_of');
+
+            return $this->zimra_lib->fiscalise($sale_id, $total, $total < 0 && $original !== null ? (int) $original : null);
         } catch (\Throwable $e) {
             log_message('error', '[ZIMRA] Fiscalisation error for sale ' . $sale_id . ': ' . $e->getMessage());
             return ['success' => false, 'message' => $e->getMessage()];
@@ -1396,6 +1508,7 @@ class Sales extends Secure_Controller
 
         $data['sale_id_num'] = $sale_id;
         $data['sale_id'] = 'POS ' . $sale_id;
+        $data['return'] = $this->returns->onReceipt((int) $sale_id);
         $data['comments'] = $sale_info['comment'];
         $data['invoice_number'] = $sale_info['invoice_number'];
         $data['quote_number'] = $sale_info['quote_number'];
@@ -1444,21 +1557,7 @@ class Sales extends Secure_Controller
         }
         $data['receipt_template_view'] = $receipt_template;
 
-        // Check if there is an existing ZIMRA fiscal record for this sale
-        try {
-            $zimraReceipt = (new \App\Models\Zimra_receipt())->findBySaleId((int)$sale_id);
-            if ($zimraReceipt && $zimraReceipt->status === 'SUBMITTED') {
-                $data['zimra'] = [
-                    'success'           => true,
-                    'verification_code' => $zimraReceipt->verification_code,
-                    'qr_url'            => $zimraReceipt->qr_url,
-                    'global_no'         => $zimraReceipt->receipt_global_no,
-                    'fiscal_day_no'     => $zimraReceipt->fiscal_day_no,
-                ];
-            }
-        } catch (\Throwable $e) {
-            // Non-blocking
-        }
+        $data['zimra'] = $this->zimra_lib->forSale((int) $sale_id);
 
         return $data;
     }
@@ -1481,6 +1580,11 @@ class Sales extends Secure_Controller
         $data['cash_rounding'] = $cash_rounding;
 
         $data['cart'] = $this->sale_lib->get_cart();
+        $data['fiscal_on'] = (new Zimra_lib())->isEnabled();
+        $data['fiscal_locked'] = $this->return_of() !== null;
+        $data['return_from'] = $this->returns->original($this->return_of());
+        $data['return_reason'] = (string) $this->session->get('sales_return_reason');
+        $data['return_note'] = (string) $this->session->get('sales_return_note');
         $customer_info = $this->_load_customer_data($this->sale_lib->get_customer(), $data, true);
 
         $data['modes'] = $this->sale_lib->get_register_mode_options();
@@ -1722,6 +1826,16 @@ class Sales extends Secure_Controller
         } else {
             $sale_ids = $sale_id == NEW_ENTRY ? $this->request->getPost('ids', FILTER_SANITIZE_NUMBER_INT) : [$sale_id];
 
+            foreach ((array) $sale_ids as $id) {
+                if ($this->zimra_lib->isIssued((int) $id)) {
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Sales.fiscal_not_deleted', ["POS {$id}"])]);
+                }
+                // Its goods would be put back into stock twice.
+                if ($this->returns->hasReturns((int) $id)) {
+                    return $this->response->setJSON(['success' => false, 'message' => lang('Sales.return_blocks_delete', ["POS {$id}"])]);
+                }
+            }
+
             if ($this->sale->delete_list($sale_ids, $employee_id, $update_inventory)) {
                 return $this->response->setJSON([
                     'success' => true,
@@ -1945,6 +2059,10 @@ class Sales extends Secure_Controller
      */
     public function postSuspend(): ResponseInterface|string
     {
+        if ($this->sale_lib->get_mode() === 'return') {
+            return $this->reload(['error' => lang('Sales.return_not_suspended')]);
+        }
+
         $sale_id = $this->sale_lib->get_sale_id();
         $dinner_table = $this->sale_lib->get_dinner_table();
         $cart = $this->sale_lib->get_cart();

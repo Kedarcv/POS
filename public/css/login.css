@@ -133,3 +133,30 @@ footer a:not(:hover) {
         min-height: 86px;
     }
 }
+
+/* Show password */
+.has-show-password {
+    position: relative;
+}
+
+.has-show-password input {
+    padding-right: 5rem;
+}
+
+.has-show-password .show-password {
+    position: absolute;
+    top: 50%;
+    right: 0.25rem;
+    z-index: 5;
+    transform: translateY(-50%);
+}
+
+.reset-form .form-floating,
+.reset-form .form-floating input {
+    margin-bottom: 0.5rem;
+    border-radius: 0.375rem !important;
+}
+
+.reset-form .form-floating input {
+    margin-bottom: 0 !important;
+}

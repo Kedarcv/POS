@@ -29,7 +29,8 @@ class Item extends Model
         'reorder_level',
         'description',
         'allow_alt_description',
-        'is_serialized'
+        'is_serialized',
+        'fiscal',
     ];
     protected $table = 'items';
     protected $primaryKey = 'item_id';
@@ -55,7 +56,8 @@ class Item extends Model
         'qty_per_pack',
         'pack_name',
         'low_sell_item_id',
-        'hsn_code'
+        'hsn_code',
+        'fiscal',
     ];
 
 

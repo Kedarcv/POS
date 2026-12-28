@@ -8,7 +8,7 @@
  * @var list<object> $events
  */
 $kinds = ['' => 'Every action', 'sent_from_till' => 'Sent from the till', 'created' => 'Created', 'accepted' => 'Accepted', 'assigned' => 'Assigned',
-    'status' => 'Moved', 'edited' => 'Details changed', 'material' => 'Material used', 'file_added' => 'File added', 'file_removed' => 'File removed', 'deleted' => 'Deleted'];
+    'status' => 'Moved', 'difficulty' => 'Difficulty scored', 'edited' => 'Details changed', 'material' => 'Material used', 'file_added' => 'File added', 'file_removed' => 'File removed', 'deleted' => 'Deleted'];
 ?>
 <?= view('partial/header') ?>
 

@@ -27,7 +27,7 @@
                         <?= $job->deadline ? ($late ? 'Late: ' : 'Needed ') . to_datetime(strtotime($job->deadline)) : '<span class="text-muted">No deadline</span>' ?>
                     </td>
                     <td class="text-right" style="width:14%;">
-                        <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
+                        <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>" data-difficulty="<?= (int) $job->difficulty ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
                     </td>
                 </tr>
             <?php } ?>

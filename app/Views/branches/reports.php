@@ -17,7 +17,7 @@ $table = [];
 foreach ($days as $row) {
     $table[$row->day][(int) $row->branch_id] = (float) $row->total;
 }
-$cell = static fn (float|int|string|null $amount): string => '<td class="text-right">' . to_currency((string) ($amount ?? 0)) . '</td>';
+$cell = static fn (float|int|string|null $amount): string => '<td class="num">' . to_currency((string) ($amount ?? 0)) . '</td>';
 ?>
 <?= view('partial/header') ?>
 <?= view('branches/nav') ?>
@@ -25,15 +25,19 @@ $cell = static fn (float|int|string|null $amount): string => '<td class="text-ri
 <?php if ($role !== 'hq') { ?>
     <div class="alert alert-info">Combined figures are only kept at head office.</div>
 <?php } else { ?>
-<form method="get" class="form-inline" style="margin-bottom:14px;">
+<?= view('reports/paper_style', ['landscape' => true]) ?>
+<form method="get" class="form-inline paper-tools print_hide">
     <?= view('branches/filter') ?>
-    <button class="btn btn-primary btn-sm">Show</button>
+    <button class="btn btn-default btn-sm">Show</button>
+    <button type="button" class="btn btn-primary btn-sm pull-right" onclick="window.print()"><span class="glyphicon glyphicon-print"></span> <?= lang('Common.print') ?></button>
 </form>
 
-<div class="panel panel-default table-responsive">
-    <div class="panel-heading">Totals</div>
-    <table class="table" style="margin:0;">
-        <thead><tr><th>Branch</th><th class="text-right">Sales</th><th class="text-right">Returns</th><th class="text-right">Taken</th><th class="text-right">Tax</th><th class="text-right">Cost</th><th class="text-right">Gross profit</th><th class="text-right">Expenses</th><th>Data up to</th></tr></thead>
+<div class="paper">
+<?= view('reports/paper_head', ['title' => $title, 'lines' => [lang('Reports.for_period', [to_date(strtotime($from)) . ($from === $to ? '' : ' - ' . to_date(strtotime($to)))]), $branch_id === null ? '' : (string) (array_column($branches, 'name', 'id')[$branch_id] ?? '')]]) ?>
+
+    <h2>Totals</h2>
+    <table class="lines">
+        <thead><tr><th class="first">Branch</th><th class="num">Sales</th><th class="num">Returns</th><th class="num">Taken</th><th class="num">Tax</th><th class="num">Cost</th><th class="num">Gross profit</th><th class="num">Expenses</th><th class="last">Data up to</th></tr></thead>
         <tbody>
         <?php foreach ($shown as $b) {
             $row = $totals[(int) $b->id] ?? null;
@@ -41,61 +45,49 @@ $cell = static fn (float|int|string|null $amount): string => '<td class="text-ri
             foreach (array_keys($sum) as $field) {
                 $sum[$field] += (float) ($row->{$field} ?? 0);
             } ?>
-            <tr>
+            <tr class="line">
                 <td><a href="<?= base_url('branches/view/' . $b->id) ?>"><?= esc($b->name) ?></a></td>
-                <td class="text-right"><?= (int) ($row->sales ?? 0) ?></td><td class="text-right"><?= (int) ($row->returns ?? 0) ?></td>
+                <td class="num"><?= (int) ($row->sales ?? 0) ?></td><td class="num"><?= (int) ($row->returns ?? 0) ?></td>
                 <?= $cell($row->total ?? 0) . $cell($row->tax ?? 0) . $cell($row->cost ?? 0) . $cell($row->profit ?? 0) . $cell($row->expenses ?? 0) ?>
                 <td><?= view('branches/last_seen', ['branch' => $b]) ?></td>
             </tr>
         <?php } ?>
         </tbody>
         <?php if (count($shown) > 1) { ?>
-        <tfoot><tr><th>All branches</th><th class="text-right"><?= (int) $sum['sales'] ?></th><th class="text-right"><?= (int) $sum['returns'] ?></th>
-            <?php foreach (['total', 'tax', 'cost', 'profit', 'expenses'] as $field) { ?><th class="text-right"><?= to_currency((string) $sum[$field]) ?></th><?php } ?><th></th></tr></tfoot>
+        <tfoot><tr><th>All branches</th><th class="num"><?= (int) $sum['sales'] ?></th><th class="num"><?= (int) $sum['returns'] ?></th>
+            <?php foreach (['total', 'tax', 'cost', 'profit', 'expenses'] as $field) { ?><th class="num"><?= to_currency((string) $sum[$field]) ?></th><?php } ?><th></th></tr></tfoot>
         <?php } ?>
     </table>
-</div>
 
-<div class="row">
-    <div class="col-md-4">
-        <div class="panel panel-default">
-            <div class="panel-heading">How customers paid</div>
-            <table class="table table-condensed" style="margin:0;"><tbody>
-                <?php foreach ($payments as $p) { ?><tr><td><?= esc($p->payment_type) ?></td><td class="text-right text-muted"><?= (int) $p->sales ?> sales</td><?= $cell($p->total) ?></tr><?php } ?>
-                <?php if ($payments === []) { ?><tr><td class="text-muted">No payments in this period.</td></tr><?php } ?>
+                <h2>How customers paid</h2>
+            <table class="lines"><tbody>
+                <?php foreach ($payments as $p) { ?><tr class="line"><td><?= esc($p->payment_type) ?></td><td class="num text-muted"><?= (int) $p->sales ?> sales</td><?= $cell($p->total) ?></tr><?php } ?>
+                <?php if ($payments === []) { ?><tr class="line"><td class="text-muted">No payments in this period.</td></tr><?php } ?>
             </tbody></table>
-        </div>
-    </div>
-    <div class="col-md-8">
-        <div class="panel panel-default">
-            <div class="panel-heading">Best sellers</div>
-            <table class="table table-condensed" style="margin:0;">
-                <thead><tr><th>Item</th><th class="text-right">Sold</th><th class="text-right">Taken</th><th class="text-right">Branches</th></tr></thead>
+                <h2>Best sellers</h2>
+            <table class="lines">
+                <thead><tr><th class="first">Item</th><th class="num">Sold</th><th class="num">Taken</th><th class="num last">Branches</th></tr></thead>
                 <tbody>
                 <?php foreach ($items as $i) { ?>
-                    <tr><td><?= esc($i->item_name) ?> <span class="text-muted"><?= esc((string) $i->item_number) ?></span></td><td class="text-right"><?= to_exact_quantity($i->quantity) ?></td><?= $cell($i->total) ?><td class="text-right"><?= (int) $i->branches ?></td></tr>
+                    <tr class="line"><td><?= esc($i->item_name) ?> <span class="text-muted"><?= esc((string) $i->item_number) ?></span></td><td class="num"><?= to_exact_quantity($i->quantity) ?></td><?= $cell($i->total) ?><td class="num"><?= (int) $i->branches ?></td></tr>
                 <?php } ?>
-                <?php if ($items === []) { ?><tr><td colspan="4" class="text-muted">Nothing sold in this period.</td></tr><?php } ?>
+                <?php if ($items === []) { ?><tr class="line"><td colspan="4" class="text-muted">Nothing sold in this period.</td></tr><?php } ?>
                 </tbody>
             </table>
-        </div>
-    </div>
-</div>
 
 <?php if ($table !== []) { ?>
-<div class="panel panel-default table-responsive">
-    <div class="panel-heading">Taken per day</div>
-    <table class="table table-condensed" style="margin:0;">
-        <thead><tr><th>Day</th><?php foreach ($shown as $b) { ?><th class="text-right"><?= esc($b->name) ?></th><?php } ?><th class="text-right">Total</th></tr></thead>
+    <h2>Taken per day</h2>
+    <table class="lines">
+        <thead><tr><th class="first">Day</th><?php foreach ($shown as $b) { ?><th class="num"><?= esc($b->name) ?></th><?php } ?><th class="num last">Total</th></tr></thead>
         <tbody>
         <?php foreach ($table as $day => $amounts) { ?>
-            <tr><td><?= esc(to_date(strtotime($day))) ?></td><?php foreach ($shown as $b) {
+            <tr class="line"><td><?= esc(to_date(strtotime($day))) ?></td><?php foreach ($shown as $b) {
                 echo $cell($amounts[(int) $b->id] ?? 0);
-            } ?><th class="text-right"><?= to_currency((string) array_sum($amounts)) ?></th></tr>
+            } ?><th class="num"><?= to_currency((string) array_sum($amounts)) ?></th></tr>
         <?php } ?>
         </tbody>
     </table>
-</div>
 <?php } ?>
+</div>
 <?php } ?>
 <?= view('partial/footer') ?>

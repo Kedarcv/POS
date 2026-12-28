@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Streckkod databas",
     "update"                             => "Uppdatera artikeln",
     "use_inventory_menu"                 => "Använd Inventory Menu",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

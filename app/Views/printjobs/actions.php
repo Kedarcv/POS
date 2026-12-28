@@ -19,6 +19,22 @@
         </form>
     </div>
 </div>
+<div class="modal fade" id="difficulty_modal" tabindex="-1" role="dialog" aria-labelledby="difficulty_title">
+    <div class="modal-dialog modal-sm" role="document">
+        <div class="modal-content">
+            <div class="modal-header"><h4 class="modal-title" id="difficulty_title">How hard is this job?</h4></div>
+            <div class="modal-body">
+                <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;">
+                    <?php for ($score = 1; $score <= \App\Libraries\Print_shop::HARDEST; $score++) { ?>
+                        <button type="button" class="btn btn-default btn-lg pick-difficulty" style="padding:10px 0;" data-score="<?= $score ?>" aria-label="<?= $score . ' out of 10, ' . \App\Libraries\Print_performance::level($score) ?>"><?= $score ?></button>
+                    <?php } ?>
+                </div>
+                <div class="text-muted" style="display:flex;justify-content:space-between;margin-top:8px;"><small>1 = easy</small><small>10 = very hard</small></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-default" data-dismiss="modal"><?= lang('Common.close') ?></button></div>
+        </div>
+    </div>
+</div>
 <script>
 (function ($) {
     function send($button, path, data) {
@@ -38,8 +54,26 @@
 
     $(document).on('click', '.accept-job', function (e) {
         e.stopPropagation();
-        send($(this), 'accept/' + $(this).data('id'));
+        var $button = $(this);
+        if ($button.data('difficulty')) {
+            send($button, 'accept/' + $button.data('id'));
+            return;
+        }
+        askDifficulty($button, 'accept/');
     });
+
+    $(document).on('click', '.score-job', function (e) {
+        e.stopPropagation();
+        askDifficulty($(this), 'difficulty/');
+    });
+
+    function askDifficulty($button, path) {
+        $('.pick-difficulty').off('click').on('click', function () {
+            $('#difficulty_modal').modal('hide');
+            send($button, path + $button.data('id'), {difficulty: $(this).data('score')});
+        });
+        $('#difficulty_modal').modal('show');
+    }
 
     $(document).on('click', '.move-job', function (e) {
         e.stopPropagation();

@@ -18,6 +18,7 @@
 
 <div id="toolbar">
     <div class="pull-left form-inline" role="toolbar">
+        <a class="btn btn-primary btn-sm print_hide" href="<?= esc($paper_url, 'attr') ?>"><span class="glyphicon glyphicon-print"></span> <?= lang('Reports.printable_report') ?></a>
         <!-- Toggle Button -->
         <button id="toggleCostProfitButton" class="btn btn-default btn-sm print_hide">
             <?php echo lang('Reports.toggle_cost_and_profit'); ?>

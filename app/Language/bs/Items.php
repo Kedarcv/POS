@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Baza podataka bar-kodova",
     "update"                             => "Ažuriraj artikal",
     "use_inventory_menu"                 => "Koristite meni zalihe",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

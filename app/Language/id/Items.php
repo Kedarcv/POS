@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Basis data Barcode",
     "update"                             => "Ubah",
     "use_inventory_menu"                 => "Gunakan Inv. Menu",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

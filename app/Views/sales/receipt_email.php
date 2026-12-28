@@ -152,6 +152,8 @@
         </tr>
     </table>
 
+    <?= view('partial/zimra_receipt_block', ['zimra' => $zimra ?? null]) ?>
+
     <div id="terms">
         <div id="sale_return_policy" style="text-align: center;">
             <?= nl2br(esc($config['return_policy'])) ?>

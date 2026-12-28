@@ -48,4 +48,14 @@ class ReportsControllerTest extends CIUnitTestCase
         $response->assertRedirect();
         $this->assertStringContainsString('login', $response->getRedirectUrl());
     }
+
+    public function testTheReportListAndReturnedGoodsOpen(): void
+    {
+        $this->signIn(1);
+        $this->get('/reports')->assertOK();
+        $this->get('/reports/returned_goods?from=2026-01-01&to=nonsense&reason=%27x')->assertOK();
+
+        $this->signIn($this->insertEmployee([], ['home', 'reports', 'reports_items']), 'home');
+        $this->get('/reports/returned_goods')->assertRedirect();
+    }
 }

@@ -2,12 +2,14 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Returns;
 use App\Models\Attribute;
 use App\Models\Customer;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use App\Models\Reports\Detailed_receivings;
 use App\Models\Reports\Detailed_sales;
+use App\Models\Reports\End_of_day;
 use App\Models\Reports\Inventory_low;
 use App\Models\Reports\Inventory_summary;
 use App\Models\Reports\Stock_take;
@@ -86,6 +88,8 @@ class Reports extends Secure_Controller
         if (sizeof($exploder) > 1) {
             if (str_starts_with($method_name, 'stock_take')) {
                 $submodule_id = 'inventory';
+            } elseif (in_array($method_name, ['end_of_day', 'returned_goods'], true)) {
+                $submodule_id = 'sales';
             } else {
                 preg_match('/(?:inventory)|([^_.]*)(?:_graph|_row)?$/', $method_name, $matches);
                 preg_match('/^(.*?)([sy])?$/', array_pop($matches), $matches);
@@ -172,7 +176,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -218,7 +222,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -255,7 +259,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -303,7 +307,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -349,7 +353,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -399,7 +403,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -447,7 +451,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -493,7 +497,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -533,7 +537,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -592,7 +596,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -651,7 +655,7 @@ class Reports extends Secure_Controller
             'summary_data' => $summary
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -764,7 +768,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -810,7 +814,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -857,7 +861,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -900,7 +904,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -945,7 +949,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -989,7 +993,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1033,7 +1037,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1077,7 +1081,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1123,7 +1127,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1172,7 +1176,7 @@ class Reports extends Secure_Controller
             'show_currency'  => false
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1218,7 +1222,7 @@ class Reports extends Secure_Controller
             'show_currency'  => true
         ];
 
-        return view('reports/graphical', $data);
+        return $this->show('graphical', $data);
     }
 
     /**
@@ -1290,6 +1294,7 @@ class Reports extends Secure_Controller
 
         $summary_data = [];
         $details_data = [];
+        $line_prices = [];
         $details_data_rewards = [];
 
         foreach ($report_data['summary'] as $key => $row) {
@@ -1327,6 +1332,7 @@ class Reports extends Secure_Controller
             ];
 
             foreach ($report_data['details'][$key] as $drow) {    // TODO: Duplicated Code
+                $line_prices[$row['sale_id']][] = to_currency($drow['item_unit_price']);
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
@@ -1362,11 +1368,13 @@ class Reports extends Secure_Controller
             'editable'             => 'sales',
             'summary_data'         => $summary_data,
             'details_data'         => $details_data,
+            'line_prices'          => $line_prices,
+            'item_count'           => (float) array_sum(array_column($report_data['summary'], 'items_purchased')),
             'details_data_rewards' => $details_data_rewards,
             'overall_summary_data' => $specific_customer->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular_details', $data);
+        return $this->show('tabular_details', $data, $inputs);
     }
 
     /**
@@ -1417,6 +1425,7 @@ class Reports extends Secure_Controller
 
         $summary_data = [];
         $details_data = [];
+        $line_prices = [];
         $details_data_rewards = [];
 
         foreach ($report_data['summary'] as $key => $row) {
@@ -1454,6 +1463,7 @@ class Reports extends Secure_Controller
             ];
             // TODO: Duplicated Code
             foreach ($report_data['details'][$key] as $drow) {
+                $line_prices[$row['sale_id']][] = to_currency($drow['item_unit_price']);
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
@@ -1485,11 +1495,13 @@ class Reports extends Secure_Controller
             'editable'             => 'sales',
             'summary_data'         => $summary_data,
             'details_data'         => $details_data,
+            'line_prices'          => $line_prices,
+            'item_count'           => (float) array_sum(array_column($report_data['summary'], 'items_purchased')),
             'details_data_rewards' => $details_data_rewards,
             'overall_summary_data' => $specific_employee->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular_details', $data);
+        return $this->show('tabular_details', $data, $inputs);
     }
 
     /**
@@ -1548,6 +1560,7 @@ class Reports extends Secure_Controller
 
         $summary_data = [];
         $details_data = [];
+        $line_prices = [];
         $details_data_rewards = [];
 
         foreach ($report_data['summary'] as $key => $row) {    // TODO: Duplicated Code
@@ -1586,6 +1599,7 @@ class Reports extends Secure_Controller
             ];
             // TODO: Duplicated Code
             foreach ($report_data['details'][$key] as $drow) {
+                $line_prices[$row['sale_id']][] = to_currency($drow['item_unit_price']);
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
@@ -1616,11 +1630,13 @@ class Reports extends Secure_Controller
             'headers'              => $headers,
             'summary_data'         => $summary_data,
             'details_data'         => $details_data,
+            'line_prices'          => $line_prices,
+            'item_count'           => (float) array_sum(array_column($report_data['summary'], 'items_purchased')),
             'details_data_rewards' => $details_data_rewards,
             'overall_summary_data' => $specific_discount->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular_details', $data);
+        return $this->show('tabular_details', $data, $inputs);
     }
 
     /**
@@ -1751,7 +1767,7 @@ class Reports extends Secure_Controller
             'summary_data' => $specific_supplier->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -1810,6 +1826,7 @@ class Reports extends Secure_Controller
 
         $summary_data = [];
         $details_data = [];
+        $line_prices = [];
         $details_data_rewards = [];
 
         $show_locations = $this->stock_location->multiple_locations();
@@ -1857,6 +1874,7 @@ class Reports extends Secure_Controller
 
                 $attribute_values = expand_attribute_values($definition_names, $drow);
 
+                $line_prices[$row['sale_id']][] = to_currency($drow['item_unit_price']);
                 $details_data[$row['sale_id']][] = array_merge([
                     $drow['name'],
                     $drow['category'],
@@ -1886,10 +1904,12 @@ class Reports extends Secure_Controller
             'editable'             => 'sales',
             'summary_data'         => $summary_data,
             'details_data'         => $details_data,
+            'line_prices'          => $line_prices,
+            'item_count'           => (float) array_sum(array_column($report_data['summary'], 'items_purchased')),
             'details_data_rewards' => $details_data_rewards,
             'overall_summary_data' => $this->detailed_sales->getSummaryData($inputs)
         ];
-        return view('reports/tabular_details', $data);
+        return $this->show('tabular_details', $data, $inputs);
     }
 
     /**
@@ -1962,6 +1982,7 @@ class Reports extends Secure_Controller
 
         $summary_data = [];
         $details_data = [];
+        $line_prices = [];
 
         $show_locations = $this->stock_location->multiple_locations();
 
@@ -1997,6 +2018,7 @@ class Reports extends Secure_Controller
 
                 $attribute_values = expand_attribute_values($definition_names, $drow);
 
+                $line_prices[$row['receiving_id']][] = to_currency($drow['item_unit_price']);
                 $details_data[$row['receiving_id']][] = array_merge([
                     $drow['item_number'],
                     $drow['name'],
@@ -2015,10 +2037,12 @@ class Reports extends Secure_Controller
             'editable'             => 'receivings',
             'summary_data'         => $summary_data,
             'details_data'         => $details_data,
+            'line_prices'          => $line_prices,
+            'item_count'           => (float) array_sum(array_column($report_data['summary'], 'items_purchased')),
             'overall_summary_data' => $this->detailed_receivings->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular_details', $data);
+        return $this->show('tabular_details', $data, $inputs);
     }
 
     /**
@@ -2053,7 +2077,7 @@ class Reports extends Secure_Controller
             'summary_data' => $inventory_low->getSummaryData($inputs)
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
     }
 
     /**
@@ -2113,7 +2137,80 @@ class Reports extends Secure_Controller
             'summary_data' => $this->inventory_summary->getSummaryData($report_data)
         ];
 
-        return view('reports/tabular', $data);
+        return $this->show('tabular', $data, $inputs);
+    }
+
+    /**
+     * Shows a report the way it is printed. With ?view=table it is a table to
+     * search, sort and export instead, and charts link back to the paper.
+     */
+    private function show(string $view, array $data, array $inputs = []): string
+    {
+        $segments = array_map(static fn (string $segment): string => rawurlencode(rawurldecode($segment)), $this->request->getUri()->getSegments());
+        $page     = strtolower($segments[1] ?? '');
+
+        if ($view === 'graphical') {
+            $segments[1]       = preg_replace('/^graphical_/', '', $page);
+            $data['paper_url'] = site_url(implode('/', $segments));
+
+            return view('reports/graphical', $data);
+        }
+
+        $here = site_url(implode('/', $segments));
+
+        if ($this->request->getGet('view') === 'table') {
+            return view("reports/{$view}", $data + ['paper_url' => $here]);
+        }
+
+        $data['table_url'] = $here . '?view=table';
+        $data['covers']    = $this->reportCovers($data['subtitle'], $inputs);
+
+        if (str_starts_with($page, 'summary_')) {
+            $segments[1] = 'graphical_' . $page;
+            // The payments page asks for dates only, but its chart needs a kind of sale.
+            if ($page === 'summary_payments') {
+                $segments = [...array_slice($segments, 0, 4), 'complete', 'all'];
+            }
+            $data['chart_url'] = site_url(implode('/', $segments));
+        }
+
+        return view("reports/paper_{$view}", $data);
+    }
+
+    /**
+     * The period and any filter, so a filed page says what it left out.
+     *
+     * @return list<string>
+     */
+    private function reportCovers(string $period, array $inputs): array
+    {
+        $dates = explode(' - ', $period);
+        if (count($dates) === 2 && $dates[0] === $dates[1]) {
+            $period = $dates[0];
+        }
+        $covers  = [$period === '' ? lang('Reports.as_at', [to_datetime(time())]) : lang('Reports.for_period', [$period])];
+        $filters = [];
+
+        if (($inputs['sale_type'] ?? 'complete') !== 'complete') {
+            $filters[] = $this->get_sale_type_options()[$inputs['sale_type']] ?? '';
+        }
+        $filters[] = [
+            'receiving'    => lang('Reports.receivings'),
+            'returns'      => lang('Reports.returns'),
+            'requisitions' => lang('Reports.requisitions'),
+        ][$inputs['receiving_type'] ?? ''] ?? '';
+        if (($inputs['payment_type'] ?? 'all') !== 'all') {
+            $filters[] = $this->get_payment_type()[$inputs['payment_type']] ?? '';
+        }
+        if (($inputs['item_count'] ?? 'all') !== 'all') {
+            $filters[] = $this->inventory_summary->getItemCountDropdownArray()[$inputs['item_count']] ?? '';
+        }
+        if (ctype_digit((string) ($inputs['location_id'] ?? ''))) {
+            $filters[] = (string) $this->stock_location->get_location_name((int) $inputs['location_id']);
+        }
+        $covers[] = implode(', ', array_filter($filters));
+
+        return $covers;
     }
 
     /**
@@ -2220,6 +2317,51 @@ class Reports extends Secure_Controller
         ];
 
         return view('reports/stock_take', $data);
+    }
+
+    /**
+     * GET /reports/end_of_day — one day's sales, laid out for A4 paper
+     */
+    public function end_of_day(): string
+    {
+        $this->clearCache();
+
+        $date = (string) $this->request->getGet('date');
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $parts) !== 1 || ! checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])) {
+            $date = date('Y-m-d');
+        }
+        $employeeId = max(0, (int) $this->request->getGet('employee_id'));
+
+        return view('reports/end_of_day', [
+            'date'        => $date,
+            'employee_id' => $employeeId,
+            'employees'   => $this->employee->get_all()->getResult(),
+            'report'      => (new End_of_day())->getData($date, $employeeId),
+        ]);
+    }
+
+    /**
+     * GET /reports/returned_goods — what customers brought back and why, and what went back to suppliers
+     */
+    public function returned_goods(): string
+    {
+        $this->clearCache();
+        $day = static function (mixed $value, string $otherwise): string {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', is_string($value) ? $value : '');
+
+            return $date !== false && $date->format('Y-m-d') === $value ? $value : $otherwise;
+        };
+        $from   = $day($this->request->getGet('from'), date('Y-m-01'));
+        $to     = $day($this->request->getGet('to'), date('Y-m-d'));
+        $reason = (string) $this->request->getGet('reason');
+
+        return view('reports/returned_goods', [
+            'from'      => $from,
+            'to'        => $to,
+            'reason'    => $reason,
+            'report'    => (new Returns())->report($from, $to, $reason),
+            'suppliers' => (new Returns())->toSuppliers($from, $to),
+        ]);
     }
 
     /**

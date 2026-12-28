@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "ទិន្នន័យ លេខកូត",
     "update"                             => "កែប្រែទំនិញ",
     "use_inventory_menu"                 => "ប្រើប្រាស់បញ្ជីទំនិញ",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

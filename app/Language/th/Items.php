@@ -119,4 +119,12 @@ return [
     'upc_database' => "UPC ฐานข้อมูล",
     'update' => "ปรับแต่งสินค้า",
     'use_inventory_menu' => "ใช้เมนูสินค้าคงเหลือ",
+    'fiscal' => '',
+    'fiscal_category' => '',
+    'fiscal_yes' => '',
+    'fiscal_no' => '',
+    'fiscal_items' => '',
+    'fiscal_own' => '',
+    'fiscal_saved' => '',
+    'fiscal_help' => '',
 ];

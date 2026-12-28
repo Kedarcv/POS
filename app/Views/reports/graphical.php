@@ -17,6 +17,10 @@
 
 <div id="page_subtitle"><?= esc($subtitle) ?></div>
 
+<div class="clearfix">
+    <a class="btn btn-primary btn-sm print_hide pull-right" href="<?= esc($paper_url, 'attr') ?>"><span class="glyphicon glyphicon-print"></span> <?= lang('Reports.printable_report') ?></a>
+</div>
+
 <div class="ct-chart ct-golden-section" id="chart1"></div>
 
 <div id="toolbar">

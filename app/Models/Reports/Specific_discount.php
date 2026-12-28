@@ -146,7 +146,7 @@ class Specific_discount extends Report
 
         foreach ($data['summary'] as $key => $value) {
             $builder = $this->db->table('sales_items_temp');
-            $builder->select('name, category, item_number, description, quantity_purchased, subtotal, tax, total, cost, profit, discount, discount_type');
+            $builder->select('name, category, item_number, description, quantity_purchased, item_unit_price, subtotal, tax, total, cost, profit, discount, discount_type');
             $builder->where('sale_id', $value['sale_id']);
             $data['details'][$key] = $builder->get()->getResultArray();
 

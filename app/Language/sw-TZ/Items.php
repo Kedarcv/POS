@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "Kanzidata ya Misimbomstari",
     "update"                             => "Sasisha Bidhaa",
     "use_inventory_menu"                 => "Tumia Menyu ya Hisa",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

@@ -39,6 +39,9 @@ class Cashups extends Secure_Controller
         // Restore filters from URL
         $data = array_merge($data, restoreTableFilters($this->request));
 
+        $person_id            = (int) $this->session->get('person_id');
+        $data['can_see_sales'] = $this->employee->has_grant('reports', $person_id) && $this->employee->has_grant('reports_sales', $person_id);
+
         return view('cashups/manage', $data);
     }
 

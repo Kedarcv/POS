@@ -119,4 +119,12 @@ return [
     "upc_database"                       => "UPC Database",
     "update"                             => "Bewerk Product",
     "use_inventory_menu"                 => "Gebruik inventaris menu",
+    "fiscal" => "",
+    "fiscal_category" => "",
+    "fiscal_yes" => "",
+    "fiscal_no" => "",
+    "fiscal_items" => "",
+    "fiscal_own" => "",
+    "fiscal_saved" => "",
+    "fiscal_help" => "",
 ];

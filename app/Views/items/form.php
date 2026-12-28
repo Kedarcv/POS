@@ -298,6 +298,13 @@
             </div>
         <?php endif; ?>
 
+        <div class="form-group form-group-sm">
+            <?= form_label(lang('Items.fiscal'), 'fiscal', ['class' => 'control-label col-xs-3']) ?>
+            <div class="col-xs-8">
+                <?= form_dropdown('fiscal', ['' => lang('Items.fiscal_category'), '1' => lang('Items.fiscal_yes'), '0' => lang('Items.fiscal_no')], (string) ($item_info->fiscal ?? ''), ['id' => 'fiscal', 'class' => 'form-control input-sm']) ?>
+            </div>
+        </div>
+
         <?php foreach ($stock_locations as $key => $location_detail) { ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Items.quantity') . ' ' . $location_detail['location_name'], "quantity_$key", ['class' => 'required control-label col-xs-3']) ?>
