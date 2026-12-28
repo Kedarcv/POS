@@ -5,12 +5,14 @@ namespace Tests\Controllers;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
-use CodeIgniter\Config\Services;
+
+require_once __DIR__ . '/SignsInTrait.php';
 
 class ConfigTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
     use FeatureTestTrait;
+    use SignsInTrait;
 
     protected $migrate     = true;
     protected $migrateOnce = true;
@@ -20,14 +22,18 @@ class ConfigTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->beginIsolation();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->endIsolation();
+        parent::tearDown();
     }
 
     protected function resetSession(): void
     {
-        $session = Services::session();
-        $session->destroy();
-        $session->set('person_id', 1);
-        $session->set('menu_group', 'office');
+        $this->signIn(1);
     }
 
     // ========== Valid Mailpath Tests ==========
@@ -270,11 +276,10 @@ class ConfigTest extends CIUnitTestCase
         $this->assertTrue($result['success']);
     }
 
-    public function testSaveLocale_SanitizesNonNumericReferenceCodeLimits(): void
+    public function testSaveLocale_RejectsNonNumericReferenceCodeLimits(): void
     {
         $this->resetSession();
 
-        // FILTER_SANITIZE_NUMBER_INT strips non-numeric chars — controller accepts without error
         $response = $this->post('/config/saveLocale', $this->baseLocalePayload([
             'payment_reference_code_min' => 'abc',
             'payment_reference_code_max' => 'xyz',
@@ -282,6 +287,6 @@ class ConfigTest extends CIUnitTestCase
 
         $response->assertStatus(200);
         $result = json_decode($response->getJSON(), true);
-        $this->assertTrue($result['success']);
+        $this->assertFalse($result['success']);
     }
 }

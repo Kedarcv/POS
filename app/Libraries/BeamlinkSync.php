@@ -211,6 +211,8 @@ class BeamlinkSync
                 $options[CURLOPT_POSTFIELDS]    = json_encode($data, JSON_THROW_ON_ERROR);
             }
 
+            // Set last: the headers above are added after the option list is built.
+            $options[CURLOPT_HTTPHEADER] = $headers;
             curl_setopt_array($ch, $options);
             $body     = curl_exec($ch);
             $httpCode = curl_getinfo($ch, CURLINFO_RESPONSE_CODE);

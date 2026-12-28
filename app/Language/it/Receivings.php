@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Fallita aggiunta dell'elemento alla Ricezione.",
     "unsuccessfully_updated"       => "Fallito aggiornamento Ricezione.",
     "update"                       => "Aggiorna",
+    'transfer_insufficient_stock' => '',
 ];

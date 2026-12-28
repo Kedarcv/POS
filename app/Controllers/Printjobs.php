@@ -6,14 +6,12 @@ namespace App\Controllers;
 
 use App\Libraries\BeamlinkSync;
 use App\Libraries\Print_ink_estimator;
-use App\Libraries\Sms_lib;
+use App\Libraries\Print_shop;
 use App\Models\Customer;
-use App\Models\Expense;
-use App\Models\Expense_category;
-use App\Models\Inventory;
 use App\Models\Item;
 use App\Models\Item_quantity;
 use App\Models\Machine;
+use App\Models\Print_job_event;
 use App\Models\Print_process;
 use App\Models\Print_process_channel;
 use App\Models\Printjob;
@@ -23,6 +21,7 @@ use App\Models\Printmaterialusage;
 use App\Models\Printpricing;
 use App\Models\Stock_location;
 use CodeIgniter\HTTP\ResponseInterface;
+use DomainException;
 
 /**
  * Print Shop Module — full lifecycle matching BeamLink ERP.
@@ -38,6 +37,7 @@ class Printjobs extends Secure_Controller
     protected Print_process $printProcess;
     protected Customer $customer;
     protected Machine $machine;
+    private Print_shop $printShop;
 
     public function __construct()
     {
@@ -49,6 +49,7 @@ class Printjobs extends Secure_Controller
         $this->printProcess  = model(Print_process::class);
         $this->customer      = model(Customer::class);
         $this->machine       = model(Machine::class);
+        $this->printShop     = new Print_shop();
     }
 
     /**
@@ -64,6 +65,8 @@ class Printjobs extends Secure_Controller
         $data['pipeline_value'] = array_sum(array_column($activeJobs, 'total_cost'));
         $data['low_stock']      = $this->printMaterial->getLowStock();
         $data['customers']      = $this->customer->get_all()->getResult();
+        $data['incoming']       = $this->printJob->getIncoming();
+        $data['person_id']      = $this->personId();
 
         echo view('printjobs/index', $data);
     }
@@ -109,6 +112,8 @@ class Printjobs extends Secure_Controller
         // Load material usage for this job
         $usageModel             = model(Printmaterialusage::class);
         $data['material_usage'] = $usageModel->getByJob($id);
+        $data['events']         = model(Print_job_event::class)->getForJob($id);
+        $data['sender']         = $data['job']->sent_by ? $this->employee->get_info((int) $data['job']->sent_by) : null;
 
         // Process + ink estimate (recomputed live so it reflects current rates)
         $data['process']      = null;
@@ -149,13 +154,14 @@ class Printjobs extends Secure_Controller
      */
     public function postUploadFile(int $jobId = 0): ResponseInterface
     {
+        $page = '/printjobs/view/' . $jobId;
         if (! $this->printJob->find($jobId)) {
-            return $this->response->setJSON(['success' => false, 'message' => 'Print job not found.']);
+            return redirect()->to('/printjobs')->with('error', 'Print job not found.');
         }
 
         $file = $this->request->getFile('attachment');
         if (! $file) {
-            return $this->response->setJSON(['success' => false, 'message' => 'Choose a file first.']);
+            return redirect()->to($page)->with('error', 'Choose a file first.');
         }
 
         $allowedExt = array_merge(Printjobfile::IMAGE_TYPES, Printjobfile::DOC_TYPES);
@@ -172,12 +178,12 @@ class Printjobs extends Secure_Controller
         ];
 
         if (! $this->validate($validation_rule)) {
-            return $this->response->setJSON(['success' => false, 'message' => $this->validator->getError('attachment')]);
+            return redirect()->to($page)->with('error', $this->validator->getError('attachment'));
         }
 
         $uploadDir = FCPATH . 'uploads/print_jobs/';
         if (! is_dir($uploadDir)) {
-            mkdir($uploadDir, 0777, true);
+            mkdir($uploadDir, 0755, true);
         }
 
         $originalName = $file->getClientName();
@@ -196,7 +202,9 @@ class Printjobs extends Secure_Controller
             'created_at'   => date('Y-m-d H:i:s'),
         ]);
 
-        return $this->response->setJSON(['success' => true, 'message' => 'File attached.']);
+        $this->printShop->record($jobId, 'file_added', $this->personId(), $originalName);
+
+        return redirect()->to($page)->with('message', 'File attached.');
     }
 
     /**
@@ -226,17 +234,13 @@ class Printjobs extends Secure_Controller
     {
         $file = $this->printJobFile->find($fileId);
         if (! $file) {
-            return $this->response->setJSON(['success' => false, 'message' => 'File not found.']);
+            return redirect()->to('/printjobs')->with('error', 'File not found.');
         }
 
-        $fullPath = FCPATH . $file->file_path;
-        if (is_file($fullPath)) {
-            unlink($fullPath);
-        }
+        $this->removeFile($file);
+        $this->printShop->record((int) $file->print_job_id, 'file_removed', $this->personId(), $file->file_name);
 
-        $this->printJobFile->delete($fileId);
-
-        return $this->response->setJSON(['success' => true]);
+        return redirect()->to('/printjobs/view/' . $file->print_job_id)->with('message', 'File removed.');
     }
 
     /**
@@ -296,6 +300,21 @@ class Printjobs extends Secure_Controller
         $substrateId = (int) ($this->request->getPost('substrate_material_id') ?: 0) ?: null;
         $totalCost   = (float) ($this->request->getPost('total_cost') ?: 0);
 
+        $deadlineRaw = trim((string) $this->request->getPost('deadline'));
+        $deadline    = $deadlineRaw === '' ? null : strtotime($deadlineRaw);
+
+        $problem = match (true) {
+            ! in_array($this->request->getPost('job_type'), Printjob::JOB_TYPES, true) => 'Choose a job type.',
+            $quantity < 1                                                              => 'The quantity must be at least 1.',
+            $totalCost < 0 || (float) $this->request->getPost('unit_cost') < 0         => 'Prices cannot be negative.',
+            $deadline === false                                                        => 'Enter a valid deadline.',
+            default                                                                    => null,
+        };
+        if ($problem !== null) {
+            return redirect()->to($id > 0 ? '/printjobs/edit/' . $id : '/printjobs/new')->withInput()->with('error', $problem);
+        }
+        $deadline = $deadline === null ? null : date('Y-m-d H:i:s', $deadline);
+
         $input = [
             'job_type'    => $this->request->getPost('job_type'),
             'process_id'  => $processId,
@@ -315,10 +334,13 @@ class Printjobs extends Secure_Controller
             'customer_id'     => (int) ($this->request->getPost('customer_id') ?: 0) ?: null,
             'client_phone'    => $this->request->getPost('client_phone') ?: null,
             'assigned_to'     => (int) ($this->request->getPost('assigned_to') ?: 0) ?: null,
-            'served_by'   => $this->employee->get_logged_in_employee_info()->person_id,
             'ticket_ref'  => $this->request->getPost('ticket_ref'),
-            'deadline'    => $this->request->getPost('deadline') ?: null,
+            'deadline'    => $deadline,
         ];
+        $priority = $this->request->getPost('priority');
+        if (in_array($priority, Print_shop::PRIORITIES, true)) {
+            $input['priority'] = $priority;
+        }
 
         // Full cost estimate (ink + substrate + overhead + spoilage) and the
         // suggested price. The customer price is area x sell_rate (decision:
@@ -348,106 +370,72 @@ class Printjobs extends Secure_Controller
             }
         }
 
-        $sync = new BeamlinkSync();
-
-        if ($id > 0) {
-            $this->printJob->update($id, $input);
-            $job = $this->printJob->find($id);
-            $sync->pushPrintJob('print_job_updated', (array) $job);
-
-            return redirect()->to('/printjobs/view/' . $id)->with('message', lang('Printjobs.saved'));
+        try {
+            if ($id > 0) {
+                if (! $this->printJob->find($id)) {
+                    return redirect()->to('/printjobs')->with('error', 'This print job no longer exists.');
+                }
+                $this->printJob->update($id, $input);
+                $this->printShop->record($id, 'edited', $this->personId());
+                $this->printShop->queueErpUpdate($id);
+            } else {
+                $id = (int) $this->printShop->create($input, $this->personId())->id;
+            }
+        } catch (DomainException $e) {
+            return redirect()->to('/printjobs')->with('error', $e->getMessage());
         }
 
-        $input['job_number'] = $this->printJob->generateJobNumber();
-        $input['status']     = 'pending';
-        $newId               = $this->printJob->insert($input, true);
+        return redirect()->to('/printjobs/view/' . $id)->with('message', lang('Printjobs.saved'));
+    }
 
-        $job = $this->printJob->find($newId);
-        $sync->pushPrintJob('print_job_created', (array) $job);
+    /**
+     * POST /printjobs/accept/(:num) — the print shop confirms it has the job
+     */
+    public function accept(int $id = 0): ResponseInterface
+    {
+        return $this->respond(fn () => $this->printShop->accept($id, $this->personId()));
+    }
 
-        return redirect()->to('/printjobs/view/' . $newId)->with('message', lang('Printjobs.saved'));
+    /**
+     * GET /printjobs/incoming — jobs the till has sent that nobody accepted yet
+     */
+    public function incoming(): ResponseInterface
+    {
+        $jobs = $this->printJob->getIncoming();
+
+        return $this->response->setJSON(['count' => count($jobs), 'ids' => array_map(static fn ($job) => (int) $job->id, $jobs)]);
+    }
+
+    /**
+     * GET /printjobs/history — every action on every job
+     */
+    public function history(): string
+    {
+        $valid = static fn (?string $date, string $default): string => $date !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) ? $date : $default;
+        $data  = [
+            'title' => 'Print job history',
+            'from'  => $valid($this->request->getGet('from'), date('Y-m-d', strtotime('-30 days'))),
+            'to'    => $valid($this->request->getGet('to'), date('Y-m-d')),
+            'event' => (string) $this->request->getGet('event'),
+            'term'  => trim((string) $this->request->getGet('q')),
+        ];
+        $data['events'] = model(Print_job_event::class)->search($data['from'], $data['to'], $data['event'], $data['term']);
+
+        return view('printjobs/history', $data);
     }
 
     /**
      * POST /printjobs/update_status/(:num) — Change job status (Ajax)
      */
-    public function updateStatus(int $id = 0)
+    public function updateStatus(int $id = 0): ResponseInterface
     {
-        $newStatus = $this->request->getPost('status');
-        if (! in_array($newStatus, Printjob::STATUSES, true)) {
-            return $this->response->setJSON(['success' => false, 'message' => 'Invalid status']);
-        }
-
-        $this->printJob->updateStatus($id, $newStatus);
-
-        $job  = $this->printJob->find($id);
-        $sync = new BeamlinkSync();
-
-        // First time a job starts printing, draw the estimated ink from stock
-        // and book it to the Print Dept expense.
-        if ($newStatus === 'printing' && $job && (int) ($job->ink_posted ?? 0) === 0 && $job->process_id) {
-            $posted = $this->postProcessInkConsumption($job);
-            if ($posted !== null) {
-                $job = $this->printJob->find($id);
-            }
-        }
-
-        // Push status update to ERP (WhatsApp sync)
-        $sync->pushPrintJob('print_job_status_changed', [
-            'job_type'     => $job->job_type,
-            'quantity'     => $job->quantity,
-            'status'       => $newStatus,
-            'notes'        => $job->notes,
-            'external_ref' => $job->external_ref ?? $job->job_number,
-            'job_number'   => $job->job_number,
-        ]);
-
-        // Send WhatsApp to client if phone number available
-        $clientPhone = $job->client_phone;
-        if (empty($clientPhone) && ! empty($job->customer_id)) {
-            $customer = $this->customer->get_info((int) $job->customer_id);
-            if ($customer && ! empty($customer->phone_number)) {
-                $clientPhone = $customer->phone_number;
-            }
-        }
-
-        if (! empty($clientPhone)) {
-            $statusLabels = [
-                'pending' => 'Pending', 'designing' => 'Designing', 'proof_sent' => 'Proof Sent',
-                'approved' => 'Approved', 'printing' => 'Printing', 'finishing' => 'Finishing',
-                'qc' => 'Quality Check', 'ready' => 'Ready for Collection', 'collected' => 'Collected',
-            ];
-            $label = $statusLabels[$newStatus] ?? ucfirst($newStatus);
-            $msg   = "Hello! Your print job {$job->job_number} ({$job->job_type}) "
-                   . "has been updated to: {$label}.";
-            if ($newStatus === 'ready') {
-                $msg .= " Your order is ready for collection at BeamLink. Please come collect at your convenience.";
-            }
-
-            $smsLib = new Sms_lib();
-            $smsLib->sendSMS($clientPhone, $msg);
-        }
-
-        // Create notification for job owner / assigned employee
-        $notification = model(\App\Models\Notification::class);
-        $statusLabels2 = [
-            'pending' => 'Pending', 'designing' => 'Designing', 'proof_sent' => 'Proof Sent',
-            'approved' => 'Approved', 'printing' => 'Printing', 'finishing' => 'Finishing',
-            'qc' => 'QC', 'ready' => 'Ready', 'collected' => 'Collected', 'cancelled' => 'Cancelled',
-        ];
-        $notifTitle = 'Status Update: ' . $job->job_number;
-        $notifMsg   = 'Status changed to ' . ($statusLabels2[$newStatus] ?? $newStatus);
-        $notifLink  = '/printjobs/view/' . $id;
-
-        // Notify assigned employee if different from current user
-        if ($job->assigned_to) {
-            $currentUser = $this->employee->get_logged_in_employee_info();
-            if ($currentUser && (int) $currentUser->person_id !== (int) $job->assigned_to) {
-                $notification->broadcastToPerson((int) $job->assigned_to, $notifTitle, $notifMsg, 'job_status', $notifLink);
-            }
-        }
-
-        return $this->response->setJSON(['success' => true]);
+        return $this->respond(fn () => $this->printShop->changeStatus(
+            $id,
+            (string) $this->request->getPost('status'),
+            $this->personId(),
+            trim((string) $this->request->getPost('note')),
+            $this->request->getPost('from'),
+        ));
     }
 
     /**
@@ -455,23 +443,10 @@ class Printjobs extends Secure_Controller
      */
     public function assign(int $id = 0)
     {
-        $employeeId = (int) $this->request->getPost('employee_id');
-        $this->printJob->assign($id, $employeeId ?: 0);
-
-        if ($employeeId > 0) {
-            $job = $this->printJob->find($id);
-            $notification = model(\App\Models\Notification::class);
-            $employee     = $this->employee->get_info($employeeId);
-            $assignedBy   = $this->employee->get_logged_in_employee_info();
-            $assignerName = $assignedBy ? $assignedBy->first_name . ' ' . $assignedBy->last_name : 'System';
-
-            $notification->broadcastToPerson(
-                $employeeId,
-                'Job Assigned: ' . ($job->job_number ?? '#'.$id),
-                'Assigned by ' . $assignerName . ' — ' . ucfirst($job->job_type ?? 'job'),
-                'job_assigned',
-                '/printjobs/view/' . $id
-            );
+        try {
+            $this->printShop->assign($id, (int) $this->request->getPost('employee_id'), $this->personId());
+        } catch (DomainException $e) {
+            return redirect()->to('/printjobs')->with('error', $e->getMessage());
         }
 
         return redirect()->to('/printjobs/view/' . $id)->with('message', lang('Printjobs.assigned'));
@@ -532,46 +507,24 @@ class Printjobs extends Secure_Controller
                 );
             }
 
-            // Mirror Sale::save_value: write the running quantity directly so
-            // decimal stock (ml, metres) isn't truncated to an int.
-            $itemQuantity->save_value(
-                ['quantity' => $onHand - $quantity, 'item_id' => $itemId, 'location_id' => $locationId],
-                $itemId,
-                $locationId
-            );
-
-            model(Inventory::class)->insert([
-                'trans_date'      => date('Y-m-d H:i:s'),
-                'trans_items'     => $itemId,
-                'trans_user'      => $employeeId,
-                'trans_location'  => $locationId,
-                'trans_comment'   => 'Print job ' . $jobRef,
-                'trans_inventory' => -$quantity,
-            ], false);
+            $itemQuantity->change_quantity($itemId, $locationId, -$quantity);
+            $this->printShop->logMovement($itemId, $locationId, -$quantity, 'Print job ' . $jobRef, $employeeId);
 
             // Internal transfer: reallocate the already-paid stock cost to the
             // print department. Flagged category keeps it out of P&L totals.
             if ($totalCost > 0) {
-                $expenseData = [
-                    'date'                => date('Y-m-d H:i:s'),
-                    'amount'              => $totalCost,
-                    'tax_amount'          => 0,
-                    'payment_type'        => lang('Printjobs.expense_payment_type'),
-                    'expense_category_id' => model(Expense_category::class)->get_print_materials_category_id(),
-                    'description'         => sprintf(
+                $expenseId = $this->printShop->bookMaterialExpense(
+                    $totalCost,
+                    sprintf(
                         '%s — %s %s @ %s (job %s)',
                         $material->name,
                         rtrim(rtrim(number_format($quantity, 4, '.', ''), '0'), '.'),
                         $material->unit,
                         to_currency($unitCost),
-                        $jobRef
+                        $jobRef,
                     ),
-                    'employee_id'         => $employeeId,
-                    'supplier_id'         => null,
-                    'deleted'             => 0,
-                ];
-                model(Expense::class)->save_value($expenseData);
-                $expenseId = $expenseData['expense_id'] ?? null;
+                    $employeeId,
+                );
             }
         } else {
             // Print-only consumable — legacy standalone counter.
@@ -587,6 +540,7 @@ class Printjobs extends Secure_Controller
             'total_cost'    => $totalCost,
             'expense_id'    => $expenseId,
         ]);
+        $this->printShop->record($jobId, 'material', $employeeId, "{$quantity} {$material->unit} {$material->name}");
 
         $db->transComplete();
 
@@ -602,51 +556,47 @@ class Printjobs extends Secure_Controller
      */
     public function delete(int $id = 0)
     {
-        // Reverse any material consumption logged against this job: return the
-        // stock and void the internal expense so deleting a job doesn't leave
-        // stock and books out of balance.
-        $job = $this->printJob->find($id);
-        if ($job) {
-            $usageModel   = model(Printmaterialusage::class);
-            $itemQuantity = model(Item_quantity::class);
-            $expenseModel = model(Expense::class);
-            $employeeId   = (int) $this->employee->get_logged_in_employee_info()->person_id;
-            $jobRef       = $job->job_number ?: ('#' . $id);
+        $files = $this->printJobFile->getForJob($id);
 
-            foreach ($usageModel->where('print_job_id', $id)->findAll() as $usage) {
-                $material = $this->printMaterial->find((int) $usage->material_id);
-                $itemId   = $material && $material->item_id ? (int) $material->item_id : null;
-
-                if ($itemId !== null && $usage->location_id !== null) {
-                    $onHand = (float) $itemQuantity->get_item_quantity($itemId, (int) $usage->location_id)->quantity;
-                    $itemQuantity->save_value(
-                        ['quantity' => $onHand + (float) $usage->quantity_used, 'item_id' => $itemId, 'location_id' => (int) $usage->location_id],
-                        $itemId,
-                        (int) $usage->location_id
-                    );
-                    model(Inventory::class)->insert([
-                        'trans_date'      => date('Y-m-d H:i:s'),
-                        'trans_items'     => $itemId,
-                        'trans_user'      => $employeeId,
-                        'trans_location'  => (int) $usage->location_id,
-                        'trans_comment'   => 'Print job ' . $jobRef . ' deleted',
-                        'trans_inventory' => (float) $usage->quantity_used,
-                    ], false);
-                } elseif ($material) {
-                    $this->printMaterial->update((int) $usage->material_id, [
-                        'current_stock' => (float) $material->current_stock + (float) $usage->quantity_used,
-                    ]);
-                }
-
-                if ($usage->expense_id) {
-                    $expenseModel->delete_list([(int) $usage->expense_id]);
-                }
-            }
+        try {
+            $this->printShop->delete($id, $this->personId());
+        } catch (DomainException $e) {
+            return redirect()->to('/printjobs')->with('error', $e->getMessage());
         }
 
-        $this->printJob->delete($id);
+        foreach ($files as $file) {
+            $this->removeFile($file);
+        }
 
         return redirect()->to('/printjobs')->with('message', 'Print job deleted.');
+    }
+
+    private function personId(): int
+    {
+        return (int) $this->session->get('person_id');
+    }
+
+    /**
+     * Run a change and tell the browser how it went.
+     */
+    private function respond(callable $change): ResponseInterface
+    {
+        try {
+            $change();
+
+            return $this->response->setJSON(['success' => true]);
+        } catch (DomainException $e) {
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
+    }
+
+    private function removeFile(object $file): void
+    {
+        $path = FCPATH . $file->file_path;
+        if (is_file($path)) {
+            unlink($path);
+        }
+        $this->printJobFile->delete($file->id);
     }
 
     // ═══════════════════════════════════════════
@@ -839,139 +789,6 @@ class Printjobs extends Secure_Controller
         }
 
         return $this->response->setJSON(['success' => true, 'estimate' => $result]);
-    }
-
-    /**
-     * Draw a job's estimated ink from stock (per channel, at the main location)
-     * and book one internal expense for the lot. Idempotent via print_jobs.ink_posted.
-     *
-     * @return array{total_ml:float,total_cost:float}|null  null when there is nothing to post
-     */
-    private function postProcessInkConsumption(object $job): ?array
-    {
-        $estimate = (new Print_ink_estimator())->estimate(
-            (int) $job->process_id,
-            $job->width_mm !== null ? (float) $job->width_mm : null,
-            $job->height_mm !== null ? (float) $job->height_mm : null,
-            (float) ($job->quantity ?: 1),
-            $job->coverage_pct !== null ? (float) $job->coverage_pct : null,
-            $job->sheets !== null ? (int) $job->sheets : null,
-            ! empty($job->material_id) ? (int) $job->material_id : null,
-            (float) ($job->total_cost ?: 0) ?: null,
-        );
-
-        // Physical consumables to draw from stock: each ink channel + the
-        // substrate. Overhead and spoilage are costing-only and not posted.
-        $lines = [];
-        if ($estimate !== null) {
-            foreach ($estimate['channels'] as $c) {
-                if ($c['material_id'] !== null && $c['ml'] > 0) {
-                    $lines[] = ['material_id' => $c['material_id'], 'qty' => (float) $c['ml'],
-                        'unit_cost' => (float) $c['unit_cost'], 'cost' => (float) $c['cost'], 'channel' => $c['channel']];
-                }
-            }
-            if (! empty($estimate['substrate']) && $estimate['substrate']['material_id'] && $estimate['substrate']['m2'] > 0) {
-                $s = $estimate['substrate'];
-                $lines[] = ['material_id' => (int) $s['material_id'], 'qty' => (float) $s['m2'],
-                    'unit_cost' => (float) $s['unit_cost'], 'cost' => (float) $s['cost'], 'channel' => 'substrate'];
-            }
-        }
-
-        if ($lines === []) {
-            $this->printJob->update((int) $job->id, ['ink_posted' => 1]);
-
-            return null;
-        }
-
-        $employeeId = (int) $this->employee->get_logged_in_employee_info()->person_id;
-        $jobRef     = $job->job_number ?: ('#' . $job->id);
-        $mainLoc    = model(Stock_location::class)->get_main_location_id();
-        $totalCost  = array_sum(array_column($lines, 'cost'));
-
-        $db = \Config\Database::connect();
-        $db->transStart();
-
-        $expenseId = null;
-        if ($totalCost > 0) {
-            $expenseData = [
-                'date'                => date('Y-m-d H:i:s'),
-                'amount'              => round($totalCost, 2),
-                'tax_amount'          => 0,
-                'payment_type'        => lang('Printjobs.expense_payment_type'),
-                'expense_category_id' => model(Expense_category::class)->get_print_materials_category_id(),
-                'description'         => sprintf(
-                    '%s ink + media — %s m² @ %s%% coverage (job %s)',
-                    $estimate['process_name'],
-                    rtrim(rtrim(number_format((float) $estimate['area_m2'], 4, '.', ''), '0'), '.'),
-                    rtrim(rtrim(number_format((float) $estimate['coverage_pct'], 2, '.', ''), '0'), '.'),
-                    $jobRef
-                ),
-                'employee_id'         => $employeeId,
-                'supplier_id'         => null,
-                'deleted'             => 0,
-            ];
-            model(Expense::class)->save_value($expenseData);
-            $expenseId = $expenseData['expense_id'] ?? null;
-        }
-
-        $itemQuantity = model(Item_quantity::class);
-        $usageModel   = model(Printmaterialusage::class);
-
-        foreach ($lines as $ln) {
-            $material = $this->printMaterial->find((int) $ln['material_id']);
-            if (! $material) {
-                continue;
-            }
-            $itemId = $material->item_id ? (int) $material->item_id : null;
-            $qty    = (float) $ln['qty'];
-
-            if ($itemId !== null) {
-                $onHand = (float) $itemQuantity->get_item_quantity($itemId, $mainLoc)->quantity;
-                $itemQuantity->save_value(
-                    ['quantity' => $onHand - $qty, 'item_id' => $itemId, 'location_id' => $mainLoc],
-                    $itemId,
-                    $mainLoc
-                );
-                model(Inventory::class)->insert([
-                    'trans_date'      => date('Y-m-d H:i:s'),
-                    'trans_items'     => $itemId,
-                    'trans_user'      => $employeeId,
-                    'trans_location'  => $mainLoc,
-                    'trans_comment'   => 'Print job ' . $jobRef . ' — ' . $ln['channel'],
-                    'trans_inventory' => -$qty,
-                ], false);
-            } else {
-                $this->printMaterial->deductStock((int) $ln['material_id'], $qty);
-            }
-
-            $usageModel->insert([
-                'print_job_id'  => (int) $job->id,
-                'material_id'   => (int) $ln['material_id'],
-                'quantity_used' => $qty,
-                'location_id'   => $itemId !== null ? $mainLoc : null,
-                'unit_cost'     => (float) $ln['unit_cost'],
-                'total_cost'    => (float) $ln['cost'],
-                'expense_id'    => $expenseId,
-                'channel'       => $ln['channel'],
-                'estimated_ml'  => $ln['channel'] === 'substrate' ? null : $qty,
-                'source'        => 'process_estimate',
-            ]);
-        }
-
-        $this->printJob->update((int) $job->id, [
-            'ink_posted'     => 1,
-            'est_ink_ml'     => $estimate['total_ml'],
-            'est_ink_cost'   => $estimate['total_ink_cost'],
-            'substrate_m2'   => $estimate['substrate']['m2'] ?? null,
-            'substrate_cost' => $estimate['substrate_cost'],
-            'overhead_cost'  => $estimate['overhead_cost'],
-            'spoilage_cost'  => $estimate['spoilage_cost'],
-            'est_total_cost' => $estimate['total_cost'],
-        ]);
-
-        $db->transComplete();
-
-        return ['total_ml' => (float) $estimate['total_ml'], 'total_cost' => round($totalCost, 2)];
     }
 
     // ═══════════════════════════════════════════

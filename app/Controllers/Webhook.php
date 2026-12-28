@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Libraries\BeamlinkSync;
+use App\Libraries\Print_shop;
+use App\Libraries\Till_payments;
 use App\Models\Externalpayment;
 use App\Models\Printjob;
 use App\Models\Sale;
@@ -65,9 +67,9 @@ class Webhook extends BaseController
         $token     = $this->request->getGet('hub_verify_token') ?? '';
         $challenge = $this->request->getGet('hub_challenge') ?? '';
 
-        $expectedToken = getenv('WHATSAPP_VERIFY_TOKEN') ?: 'ospos-webhook-2026';
+        $expectedToken = (string) env('WHATSAPP_VERIFY_TOKEN', '');
 
-        if ($mode === 'subscribe' && $token === $expectedToken && $challenge !== '') {
+        if ($expectedToken !== '' && $mode === 'subscribe' && hash_equals($expectedToken, (string) $token) && $challenge !== '') {
             return $this->response->setStatusCode(200)->setBody($challenge);
         }
 
@@ -80,6 +82,10 @@ class Webhook extends BaseController
      */
     public function whatsappCallback()
     {
+        if (! $this->isSignedByMeta()) {
+            return $this->response->setJSON(['status' => 'error'])->setStatusCode(403);
+        }
+
         try {
             $body = $this->request->getJSON(true);
 
@@ -113,6 +119,43 @@ class Webhook extends BaseController
 
             return $this->response->setJSON(['status' => 'error'])->setStatusCode(200); // Always 200 to Meta
         }
+    }
+
+    /**
+     * Meta signs every call with the app secret. Without a configured secret
+     * the call is let through, as before, and logged.
+     */
+    private function isSignedByMeta(): bool
+    {
+        $secret = (string) env('WHATSAPP_APP_SECRET', '');
+        if ($secret === '') {
+            log_message('warning', '[WhatsApp] WHATSAPP_APP_SECRET is not set, so incoming messages are not verified');
+
+            return true;
+        }
+
+        return hash_equals('sha256=' . hash_hmac('sha256', (string) $this->request->getBody(), $secret), $this->request->getHeaderLine('X-Hub-Signature-256'));
+    }
+
+    /**
+     * Events from our own systems: from this computer, or carrying the shared
+     * secret in X-Beamlink-Secret.
+     */
+    private function isTrustedSystem(): bool
+    {
+        if (in_array($this->request->getIPAddress(), ['127.0.0.1', '::1'], true)) {
+            return true;
+        }
+        $secret = (string) env('BEAMLINK_SYNC_SECRET', '');
+
+        return $secret !== '' && hash_equals($secret, $this->request->getHeaderLine('X-Beamlink-Secret'));
+    }
+
+    private function refuse(string $from): ResponseInterface
+    {
+        log_message('warning', "[Webhook] Refused an unverified {$from} call from " . $this->request->getIPAddress());
+
+        return $this->response->setJSON(['status' => 'error', 'message' => 'Not authorised'])->setStatusCode(403);
     }
 
     /**
@@ -204,6 +247,12 @@ class Webhook extends BaseController
             return;
         }
 
+        if (preg_match('/^(?:status\s+)?(print-[a-z0-9-]+)$/', $cmd, $match)) {
+            $this->sendWhatsAppJobStatus($phone, strtoupper($match[1]));
+
+            return;
+        }
+
         if (str_starts_with($cmd, 'pay ')) {
             $this->handleWhatsAppPaymentRequest($phone, substr($cmd, 4));
 
@@ -211,7 +260,7 @@ class Webhook extends BaseController
         }
 
         if (str_starts_with($cmd, 'print ')) {
-            $this->handleWhatsAppPrintRequest($phone, substr($cmd, 6));
+            $this->handleWhatsAppPrintRequest($phone, trim(substr(trim($text), 6)));
             $this->updateConversation($phone, 'print_job_details');
 
             return;
@@ -226,13 +275,15 @@ class Webhook extends BaseController
      */
     private function handleWhatsAppMedia(string $phone, string $mediaId, string $type, ?string $caption, array $conversation): void
     {
-        if ($conversation['state'] ?? '' === 'print_job_details') {
-            // Customer is sending a design file for a print job
+        if (($conversation['state'] ?? '') === 'print_job_details') {
+            $job = $this->printJob->where('client_phone', $phone)->where('source', 'whatsapp')->orderBy('id', 'DESC')->first();
+            if ($job) {
+                (new Print_shop())->record((int) $job->id, 'file_added', 0, trim("Design sent on WhatsApp (media {$mediaId}) " . (string) $caption));
+            }
             $this->sendWhatsAppText(
                 $phone,
-                'Thank you! Your design file has been received. ' .
-                'Print job queued as: ' . $this->printJob->generateJobNumber() . "\n" .
-                'We will confirm cost and delivery time shortly.',
+                'Thank you! Your design file has been received' . ($job ? " for job {$job->job_number}" : '') . ".\n"
+                . 'We will confirm cost and delivery time shortly.',
             );
             $this->updateConversation($phone, 'menu');
 
@@ -372,14 +423,11 @@ class Webhook extends BaseController
      */
     private function handleWhatsAppPrintRequest(string $phone, string $details): void
     {
-        $jobNumber = $this->printJob->generateJobNumber();
-        $this->printJob->insert([
-            'job_number'     => $jobNumber,
-            'status'         => 'draft',
-            'priority'       => 'normal',
-            'source'         => 'whatsapp',
-            'customer_notes' => $details,
-        ]);
+        $jobNumber = (new Print_shop())->create([
+            'source'       => 'whatsapp',
+            'client_phone' => $phone,
+            'notes'        => mb_substr($details, 0, 2000),
+        ], null)->job_number;
 
         $this->sendWhatsAppText(
             $phone,
@@ -389,6 +437,15 @@ class Webhook extends BaseController
             . 'We will review your request and send a quote shortly. '
             . 'Reply with an image of your design file if you have one.',
         );
+    }
+
+    private function sendWhatsAppJobStatus(string $phone, string $jobNumber): void
+    {
+        // Only the customer who owns the job gets to see it.
+        $job = $this->printJob->where('job_number', $jobNumber)->where('client_phone', $phone)->first();
+        $this->sendWhatsAppText($phone, $job
+            ? "📦 *{$job->job_number}*\n\nStatus: " . Print_shop::LABELS[$job->status]
+            : "We could not find {$jobNumber} for this phone number. Please check the number or ask at the shop.");
     }
 
     /**
@@ -544,17 +601,11 @@ class Webhook extends BaseController
                 return $this->response->setJSON(['status' => 'ok']);
             }
 
-            if (($data['status'] ?? '') === 'SUCCESS') {
-                $this->externalPayment->markCompleted(
-                    $payment->id,
-                    json_encode($data, JSON_THROW_ON_ERROR),
-                );
-            } else {
-                $this->externalPayment->update($payment->id, [
-                    'status'          => 'failed',
-                    'gateway_payload' => json_encode($data),
-                ]);
-            }
+            // Anyone can post here, so this is noted for checking against the
+            // Pesepay statement and never marks a payment as received by itself.
+            $this->externalPayment->update($payment->id, [
+                'gateway_payload' => json_encode(['unverified_callback' => $data], JSON_THROW_ON_ERROR),
+            ]);
 
             // Forward to BeamLink ERP
             $this->forwardToBeamLink($data, 'pesepay');
@@ -579,6 +630,14 @@ class Webhook extends BaseController
         // Same pattern as Pesepay
         try {
             $data = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+
+            // The call only says "look again": the answer comes from EcoCash itself.
+            foreach (['clientCorrelator', 'referenceCode', 'reference'] as $key) {
+                if (is_string($data[$key] ?? null) && $this->externalPayment->where('gateway', 'ecocash')->where('reference', $data[$key])->first()) {
+                    (new Till_payments())->refreshEcocash($data[$key]);
+                    break;
+                }
+            }
             $this->forwardToBeamLink($data, 'ecocash');
 
             return $this->response->setJSON(['status' => 'ok']);
@@ -622,6 +681,9 @@ class Webhook extends BaseController
      */
     public function beamlinkCallback()
     {
+        if (! $this->isTrustedSystem()) {
+            return $this->refuse('BeamLink');
+        }
         $raw = $this->request->getBody();
         $this->webhookLog->logInbound('beamlink-erp', 'sync', $raw);
 
@@ -689,6 +751,9 @@ class Webhook extends BaseController
      */
     public function fusertechCallback()
     {
+        if (! $this->isTrustedSystem()) {
+            return $this->refuse('Fusertech');
+        }
         $raw = $this->request->getBody();
         $this->webhookLog->logInbound('fusertech', 'sync', $raw);
 
@@ -697,18 +762,18 @@ class Webhook extends BaseController
 
             // Fusertech events can trigger local print jobs or stock updates
             if (($data['type'] ?? '') === 'print_order') {
-                $notes = trim(($data['description'] ?? '') . ($data['dimensions'] ?? '' ? ' (' . $data['dimensions'] . ')' : '') . ($data['customer_notes'] ?? '' ? "\n" . $data['customer_notes'] : ''));
-
-                $this->printJob->insert([
-                    'job_number'   => $this->printJob->generateJobNumber(),
-                    'job_type'     => in_array($data['job_type'] ?? '', \App\Models\Printjob::JOB_TYPES, true) ? $data['job_type'] : 'other',
-                    'notes'        => $notes,
-                    'quantity'     => (int) ($data['quantity'] ?? 1),
-                    'total_cost'   => (float) ($data['total'] ?? 0),
-                    'source'       => 'fusertech',
-                    'external_ref' => $data['order_id'] ?? '',
-                    'status'       => 'pending',
-                ]);
+                $orderId = (string) ($data['order_id'] ?? '');
+                if ($orderId === '' || ! $this->printJob->where('external_ref', $orderId)->where('source', 'fusertech')->first()) {
+                    $dimensions = (string) ($data['dimensions'] ?? '');
+                    (new Print_shop())->create([
+                        'job_type'     => $data['job_type'] ?? 'other',
+                        'notes'        => trim(($data['description'] ?? '') . ($dimensions !== '' ? " ({$dimensions})" : '') . "\n" . ($data['customer_notes'] ?? '')),
+                        'quantity'     => (int) ($data['quantity'] ?? 1),
+                        'total_cost'   => max(0, (float) ($data['total'] ?? 0)),
+                        'source'       => 'fusertech',
+                        'external_ref' => $orderId,
+                    ], null);
+                }
             }
 
             return $this->response->setJSON(['status' => 'ok']);
@@ -767,7 +832,7 @@ class Webhook extends BaseController
         $jobData = $data['job'] ?? $data;
 
         // Check if job already exists by external_ref
-        $externalRef = $jobData['external_ref'] ?? ($jobData['ticket_ref'] ?? '');
+        $externalRef = (string) ($jobData['id'] ?? $jobData['external_ref'] ?? $jobData['ticket_ref'] ?? '');
         if ($externalRef) {
             $existing = $this->printJob->where('external_ref', $externalRef)->first();
             if ($existing) {
@@ -828,14 +893,17 @@ class Webhook extends BaseController
             }
         }
 
-        $jobNumber = $jobData['job_number'] ?? $this->printJob->generateJobNumber();
+        $jobNumber = (string) ($jobData['job_number'] ?? '') ?: $this->printJob->generateJobNumber();
+        if ($this->printJob->where('job_number', $jobNumber)->first()) {
+            return; // Our own job, already known here.
+        }
 
         $newJobId = $this->printJob->insert([
             'job_number'      => $jobNumber,
             'customer_id'     => $customerId,
             'client_phone'    => $customerPhone ?: null,
             'ticket_ref'      => $jobData['ticket_ref'] ?? '',
-            'job_type'        => $jobData['job_type'] ?? 'other',
+            'job_type'        => in_array($jobData['job_type'] ?? '', Printjob::JOB_TYPES, true) ? $jobData['job_type'] : 'other',
             'quantity'        => (int) ($jobData['quantity'] ?? 1),
             'width_mm'        => $jobData['width_mm'] ?? null,
             'height_mm'       => $jobData['height_mm'] ?? null,
@@ -859,7 +927,7 @@ class Webhook extends BaseController
         if ($customerName) {
             $notifMsg .= ' — ' . $customerName;
         }
-        $notification->broadcastToAll($notifTitle, $notifMsg, 'job_new', '/printjobs/view/' . $newJobId);
+        $notification->broadcastToGrant('printjobs', $notifTitle, $notifMsg, 'job_new', '/printjobs/view/' . $newJobId);
     }
 
     /**
@@ -877,24 +945,6 @@ class Webhook extends BaseController
             return;
         }
 
-        // assigned_to isn't carried over — the ERP's value is one of ITS
-        // own staff uuids, not a local employee id.
-        $update = [];
-        if (isset($data['status']) && in_array($data['status'], \App\Models\Printjob::STATUSES, true)) {
-            $update['status'] = $data['status'];
-        }
-        if (isset($data['total_cost'])) {
-            $update['total_cost'] = (float) $data['total_cost'];
-        }
-        if (isset($data['notes'])) {
-            $update['notes'] = $data['notes'];
-        }
-        if (isset($data['completed_at'])) {
-            $update['completed_at'] = $data['completed_at'];
-        }
-
-        if (! empty($update)) {
-            $this->printJob->update($job->id, $update);
-        }
+        $this->printJob->upsertFromRemote(['id' => $ref] + array_intersect_key($data, array_flip(['status', 'total_cost', 'notes'])));
     }
 }

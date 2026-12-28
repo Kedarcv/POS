@@ -489,7 +489,7 @@ class Customers extends Persons
                 }
 
                 if (count($failCodes) > 0) {
-                    $message = lang('Customers.csv_import_partially_failed', [count($failCodes), implode(', ', $failCodes)]);
+                    $message = lang('Customers.csv_import_partially_failed') . ' ' . implode(', ', array_map(static fn ($code) => is_int($code) ? 'Row ' . $code : $code, $failCodes));
 
                     return $this->response->setJSON(['success' => false, 'message' => $message]);
                 } else {

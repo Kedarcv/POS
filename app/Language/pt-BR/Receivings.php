@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Não é possível adicionar item para recebimento.",
     "unsuccessfully_updated"       => "Recebimento não atualizado.",
     "update"                       => "Atualizar",
+    'transfer_insufficient_stock' => '',
 ];

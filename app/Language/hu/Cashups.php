@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "Pénztárellenőrzés frissítése",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

@@ -1,9 +1,9 @@
+<?php use App\Libraries\Shop_features; ?>
 <?php
 /**
  * @var array $themes
  * @var array $image_allowed_types
  * @var array $selected_image_allowed_types
- * @var bool $show_office_group
  * @var string $controller_name
  * @var array $config
  */
@@ -268,6 +268,7 @@
                 </div>
             </div>
 
+            <?php if (Shop_features::captcha()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.gcaptcha_enable'), 'gcaptcha_enable', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-1">
@@ -284,9 +285,11 @@
                     </label>
                 </div>
             </div>
+            <?php endif; ?>
 
+            <?php if (Shop_features::captcha()): ?>
             <div class="form-group form-group-sm">
-                <?= form_label(lang('Config.gcaptcha_site_key'), 'config_gcaptcha_site_key', ['class' => 'required control-label col-xs-2', 'id' => 'config_gcaptcha_site_key']) ?>
+                <?= form_label(lang('Config.gcaptcha_site_key'), 'config_gcaptcha_site_key', ['class' => 'control-label required col-xs-2', 'id' => 'config_gcaptcha_site_key']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
                         'name'  => 'gcaptcha_site_key',
@@ -296,9 +299,11 @@
                     ]) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
+            <?php if (Shop_features::captcha()): ?>
             <div class="form-group form-group-sm">
-                <?= form_label(lang('Config.gcaptcha_secret_key'), 'config_gcaptcha_secret_key', ['class' => 'required control-label col-xs-2', 'id' => 'config_gcaptcha_secret_key']) ?>
+                <?= form_label(lang('Config.gcaptcha_secret_key'), 'config_gcaptcha_secret_key', ['class' => 'control-label required col-xs-2', 'id' => 'config_gcaptcha_secret_key']) ?>
                 <div class="col-xs-4">
                     <?= form_input([
                         'name'  => 'gcaptcha_secret_key',
@@ -308,6 +313,7 @@
                     ]) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.suggestions_layout'), 'suggestions_layout', ['class' => 'control-label col-xs-2']) ?>
@@ -367,6 +373,7 @@
                 </div>
             </div>
 
+            <?php if (Shop_features::giftCards()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.giftcard_number'), 'giftcard_number', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-8">
@@ -388,6 +395,7 @@
                     </label>
                 </div>
             </div>
+            <?php endif; ?>
 
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.derive_sale_quantity'), 'derive_sale_quantity', ['class' => 'control-label col-xs-2']) ?>
@@ -406,18 +414,6 @@
             </div>
 
             <div class="form-group form-group-sm">
-                <?= form_label(lang('Config.show_office_group'), 'show_office_group', ['class' => 'control-label col-xs-2']) ?>
-                <div class="col-xs-1">
-                    <?= form_checkbox([
-                        'name'    => 'show_office_group',
-                        'id'      => 'show_office_group',
-                        'value'   => 'show_office_group',
-                        'checked' => $show_office_group > 0
-                    ]) ?>
-                </div>
-            </div>
-
-            <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.multi_pack_enabled'), 'multi_pack_enabled', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-1">
                     <?= form_checkbox([
@@ -429,6 +425,7 @@
                 </div>
             </div>
 
+            <?php if (Shop_features::hsn()): ?>
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.include_hsn'), 'include_hsn', ['class' => 'control-label col-xs-2']) ?>
                 <div class="col-xs-1">
@@ -440,6 +437,7 @@
                     ]) ?>
                 </div>
             </div>
+            <?php endif; ?>
 
             <div class="form-group form-group-sm">
                 <?= form_label(lang('Config.category_dropdown'), 'category_dropdown', ['class' => 'control-label col-xs-2']) ?>

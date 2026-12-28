@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "无法新增进货商品。",
     "unsuccessfully_updated"       => "进货记录更新失败。",
     "update"                       => "編輯",
+    'transfer_insufficient_stock' => '',
 ];

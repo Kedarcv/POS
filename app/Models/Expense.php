@@ -174,6 +174,12 @@ class Expense extends Model
             $builder->like('expenses.payment_type', lang('Expenses.check'));
         }
 
+        foreach (['ecocash', 'card', 'bank_transfer'] as $type) {
+            if (! empty($filters['only_' . $type])) {
+                $builder->where('expenses.payment_type', lang('Sales.' . $type));
+            }
+        }
+
         if ($count_only) {    // TODO: replace this with `if ($count_only)`
             return $builder->get()->getRow()->count;
         }
@@ -325,6 +331,12 @@ class Expense extends Model
             $builder->like('payment_type', lang('Expenses.check'));
         }
 
+        foreach (['ecocash', 'card', 'bank_transfer'] as $type) {
+            if (! empty($filters['only_' . $type])) {
+                $builder->where('payment_type', lang('Sales.' . $type));
+            }
+        }
+
         if ($filters['only_credit']) {
             $builder->like('payment_type', lang('Expenses.credit'));
         }
@@ -343,7 +355,7 @@ class Expense extends Model
      */
     public function get_payment_options(): array
     {
-        return get_payment_options();
+        return array_diff(get_payment_options(), [lang('Sales.layby')]);
     }
 
     /**

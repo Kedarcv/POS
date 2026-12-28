@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Hàng hóa thêm vào Nhập hàng gặp lỗi.",
     "unsuccessfully_updated"       => "Gặp lỗi khi cập nhật nhập hàng.",
     "update"                       => "Cập nhật",
+    'transfer_insufficient_stock' => '',
 ];

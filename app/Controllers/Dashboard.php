@@ -23,31 +23,10 @@ class Dashboard extends Secure_Controller
         $monthStart = date('Y-m-01');
         $weekStart  = date('Y-m-d', strtotime('-6 days'));
 
-        // Today's revenue (from payments)
-        $todayRevenue = $this->db->table('sales_payments')
-            ->selectSum('payment_amount', 'revenue')
-            ->where('payment_time >=', $today)
-            ->get()
-            ->getRow();
-
-        $todaySalesCount = $this->db->table('sales')
-            ->selectCount('sale_id', 'count')
-            ->where('sale_time >=', $today)
-            ->get()
-            ->getRow();
-
-        // Monthly revenue
-        $monthlyRevenue = $this->db->table('sales_payments')
-            ->selectSum('payment_amount', 'revenue')
-            ->where('payment_time >=', $monthStart)
-            ->get()
-            ->getRow();
-
-        $monthlySalesCount = $this->db->table('sales')
-            ->selectCount('sale_id', 'count')
-            ->where('sale_time >=', $monthStart)
-            ->get()
-            ->getRow();
+        $todayRevenue      = $this->revenueSince($today);
+        $todaySalesCount   = $this->salesSince($today);
+        $monthlyRevenue    = $this->revenueSince($monthStart);
+        $monthlySalesCount = $this->salesSince($monthStart);
 
         // Active laybys
         $activeLaybys = $this->db->table('layby_plans')
@@ -72,32 +51,35 @@ class Dashboard extends Secure_Controller
             ->get()
             ->getRow();
 
-        // Low stock items (quantity <= 0)
-        $lowStock = $this->db->table('item_quantities')
-            ->selectCount('item_id', 'count')
-            ->where('quantity <=', 0)
-            ->get()
-            ->getRow();
+        // Items that ran out: counted once each, over every location of this branch
+        $lowStock = $this->db->query(
+            'SELECT COUNT(*) AS count FROM (
+                SELECT i.item_id FROM ' . $this->db->prefixTable('items') . ' i
+                JOIN ' . $this->db->prefixTable('item_quantities') . ' q ON q.item_id = i.item_id
+                WHERE i.deleted = 0 AND i.stock_type = ? GROUP BY i.item_id HAVING SUM(q.quantity) <= 0
+            ) AS empty_items',
+            [HAS_STOCK],
+        )->getRow();
 
         // Top 5 selling items this month
         $topItems = $this->db->query('
             SELECT si.item_id, i.name,
                    SUM(si.quantity_purchased) as qty_sold,
                    SUM(si.quantity_purchased * si.item_unit_price) as revenue
-            FROM ospos_sales_items si
-            JOIN ospos_sales s ON s.sale_id = si.sale_id
-            JOIN ospos_items i ON i.item_id = si.item_id
-            WHERE s.sale_time >= ?
+            FROM ' . $this->db->prefixTable('sales_items') . ' si
+            JOIN ' . $this->db->prefixTable('sales') . ' s ON s.sale_id = si.sale_id
+            JOIN ' . $this->db->prefixTable('items') . ' i ON i.item_id = si.item_id
+            WHERE s.sale_time >= ? AND s.sale_status = ' . COMPLETED . '
             GROUP BY si.item_id, i.name
             ORDER BY qty_sold DESC
             LIMIT 5
         ', [$monthStart])->getResult();
 
         // Last 7 days daily revenue
-        $dailySales = $this->db->table('sales_payments')
-            ->select('DATE(payment_time) as pay_date, SUM(payment_amount) as revenue')
-            ->where('payment_time >=', $weekStart . ' 00:00:00')
-            ->groupBy('DATE(payment_time)')
+        $dailySales = $this->takings()
+            ->select('DATE(p.payment_time) AS pay_date, SUM(p.payment_amount - p.cash_refund) AS revenue', false)
+            ->where('p.payment_time >=', $weekStart . ' 00:00:00')
+            ->groupBy('DATE(p.payment_time)')
             ->orderBy('pay_date', 'ASC')
             ->get()
             ->getResult();
@@ -121,6 +103,7 @@ class Dashboard extends Secure_Controller
         $monthlyExpenses = $this->db->table('expenses')
             ->selectSum('amount', 'total')
             ->where('date >=', $monthStart)
+            ->where('deleted', 0)
             ->get()
             ->getRow();
 
@@ -150,5 +133,28 @@ class Dashboard extends Secure_Controller
         ];
 
         return view('dashboard/index', $data);
+    }
+
+    /**
+     * Money that stayed in the till: change is taken off, and quotes, cancelled
+     * sales and amounts still owed ("Due", layby balance) do not count.
+     */
+    private function takings(): \CodeIgniter\Database\BaseBuilder
+    {
+        return $this->db->table('sales_payments AS p')
+            ->join('sales AS s', 's.sale_id = p.sale_id')
+            ->where('s.sale_status', COMPLETED)
+            ->whereNotIn('p.payment_type', [lang('Sales.due'), lang('Sales.layby')]);
+    }
+
+    private function revenueSince(string $date): object
+    {
+        return $this->takings()->select('SUM(p.payment_amount - p.cash_refund) AS revenue', false)->where('p.payment_time >=', $date)->get()->getRow();
+    }
+
+    private function salesSince(string $date): object
+    {
+        return $this->db->table('sales')->selectCount('sale_id', 'count')->where('sale_time >=', $date)
+            ->where('sale_status', COMPLETED)->where('sale_type !=', SALE_TYPE_RETURN)->get()->getRow();
     }
 }

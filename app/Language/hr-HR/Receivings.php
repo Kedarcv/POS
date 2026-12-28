@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Ne mogu dodati artikal u primku",
     "unsuccessfully_updated"       => "Neuspješno ažurirana primka",
     "update"                       => "Ažuriraj",
+    'transfer_insufficient_stock' => '',
 ];

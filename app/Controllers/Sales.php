@@ -3,12 +3,18 @@
 namespace App\Controllers;
 
 use App\Libraries\Barcode_lib;
+use App\Libraries\Ecocash_lib;
+use App\Libraries\Layby_lib;
+use App\Libraries\Print_shop;
+use App\Libraries\Till_payments;
 use App\Libraries\Email_lib;
 use App\Libraries\Sale_lib;
 use App\Libraries\Tax_lib;
 use App\Libraries\Token_lib;
 use App\Libraries\Zimra_lib;
 use App\Models\Customer;
+use App\Models\Externalpayment;
+use App\Models\Printjob;
 use App\Models\Customer_rewards;
 use App\Models\Dinner_table;
 use App\Models\Employee;
@@ -21,9 +27,11 @@ use App\Models\Stock_location;
 use App\Models\Tokens\Token_invoice_count;
 use App\Models\Tokens\Token_customer;
 use App\Models\Tokens\Token_invoice_sequence;
+use CodeIgniter\Exceptions\PageNotFoundException;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Services;
 use Config\OSPOS;
+use DomainException;
 use ReflectionException;
 use stdClass;
 
@@ -44,6 +52,7 @@ class Sales extends Secure_Controller
     private Sale $sale;
     private Stock_location $stock_location;
     private Zimra_lib $zimra_lib;
+    private Till_payments $till_payments;
     private array $config;
 
     public function __construct()
@@ -57,6 +66,7 @@ class Sales extends Secure_Controller
         $this->tax_lib = new Tax_lib();
         $this->token_lib = new Token_lib();
         $this->zimra_lib = new Zimra_lib();
+        $this->till_payments = new Till_payments();
         $this->config = config(OSPOS::class)->settings;
 
         $this->customer = model(Customer::class);
@@ -92,12 +102,10 @@ class Sales extends Secure_Controller
 
             $data['filters'] = [
                 'only_cash'         => lang('Sales.cash_filter'),
-                'only_due'          => lang('Sales.due_filter'),
-                'only_check'        => lang('Sales.check_filter'),
-                'only_creditcard'   => lang('Sales.credit_filter'),
-                'only_debit'        => lang('Sales.debit'),
+                'only_ecocash'      => lang('Sales.ecocash'),
+                'only_card'         => lang('Sales.card'),
                 'only_bank_transfer'=> lang('Sales.bank_transfer'),
-                'only_wallet'       => lang('Sales.wallet'),
+                'only_due'          => lang('Sales.due_filter'),
                 'only_invoices'     => lang('Sales.invoice_filter'),
                 'selected_customer' => lang('Sales.selected_customer')
             ];
@@ -133,7 +141,7 @@ class Sales extends Secure_Controller
      */
     public function getRow(int $row_id): ResponseInterface
     {
-        $sale_info = $this->sale->get_info($row_id)->getRow();
+        $sale_info = $this->sale->get_info($row_id)->getRow() ?? throw PageNotFoundException::forPageNotFound();
         $data_row = get_sale_data_row($sale_info);
 
         return $this->response->setJSON($data_row);
@@ -407,7 +415,7 @@ class Sales extends Secure_Controller
             $max      = (int)($this->config['payment_reference_code_max'] ?? 20);
             $rules    = [
                 'amount_tendered' => 'trim|required|decimal_locale',
-                'reference_code'  => "trim|required|alpha_numeric|min_length[$min]|max_length[$max]",
+                'reference_code'  => $this->is_gateway_reference() ? 'required' : "required|alpha_numeric|min_length[$min]|max_length[$max]",
             ];
             $messages = [
                 'amount_tendered' => [
@@ -428,6 +436,8 @@ class Sales extends Secure_Controller
         if (!$this->validate($rules, $messages)) {
             $errors = $this->validator->getErrors();
             $data['error'] = $errors ? reset($errors) : lang('Sales.must_enter_numeric');
+        } elseif (($problem = $this->find_payment_problem($paymentType)) !== null) {
+            $data['error'] = $problem;
         } else {
             if ($paymentType === lang('Sales.giftcard')) {
                 // For giftcard payments, the register input amount_tendered becomes the giftcard number
@@ -491,8 +501,15 @@ class Sales extends Secure_Controller
                 }
             } else {
                 $amountTendered = parse_decimals($this->request->getPost('amount_tendered'));
-                $referenceCode = $this->request->getPost('reference_code');
-                $this->sale_lib->addPayment($paymentType, $amountTendered, $referenceCode);
+                $referenceCode = trim((string) $this->request->getPost('reference_code'));
+                $this->sale_lib->addPayment($paymentType, $amountTendered, $referenceCode !== '' ? $referenceCode : null);
+
+                if ($paymentType === lang('Sales.layby')) {
+                    $this->session->set('sales_layby', [
+                        'installment_count' => (int) $this->request->getPost('layby_installment_count'),
+                        'frequency'         => (string) $this->request->getPost('layby_frequency'),
+                    ]);
+                }
             }
         }
 
@@ -503,11 +520,77 @@ class Sales extends Secure_Controller
         // register.
         if (empty($data['error'])
             && $this->request->getPost('complete_after_payment') == 1
-            && bccomp($this->sale_lib->get_amount_due(), '0', totals_decimals()) <= 0) {
+            && $this->is_fully_paid()) {
             return $this->postComplete();
         }
 
         return $this->reload($data);
+    }
+
+    private function is_fully_paid(): bool
+    {
+        $cart = $this->sale_lib->get_cart();
+
+        return (bool) $this->sale_lib->get_totals($this->tax_lib->get_taxes($cart)[0])['payments_cover_total'];
+    }
+
+    /**
+     * Is the posted reference one that the EcoCash gateway gave us? Those are
+     * already known to be real, so the length rules for typed codes do not apply.
+     */
+    private function is_gateway_reference(): bool
+    {
+        $reference = trim((string) $this->request->getPost('reference_code'));
+
+        return $reference !== '' && model(Externalpayment::class)->getByReference($reference) !== null;
+    }
+
+    /**
+     * The reason a payment that passed the format checks still cannot be
+     * accepted, or null when it is fine.
+     */
+    private function find_payment_problem(string $payment_type): ?string
+    {
+        if (count($this->sale_lib->get_cart()) === 0) {
+            return lang('Sales.no_items_in_cart');
+        }
+        if ($payment_type === lang('Sales.giftcard') || $payment_type === lang('Sales.rewards')) {
+            return null; // Their amount comes from the card or the points balance.
+        }
+        if (! array_key_exists(html_entity_decode($payment_type, ENT_QUOTES), $this->sale->get_payment_options())) {
+            return lang('Sales.must_enter_numeric');
+        }
+
+        $amount    = (string) parse_decimals($this->request->getPost('amount_tendered'));
+        $direction = $this->sale_lib->get_mode() === 'return' ? -1 : 1;
+        $is_free   = bccomp($this->sale_lib->get_total(), '0', totals_decimals()) === 0;
+        if (! is_numeric($amount) || (bccomp($amount, '0', totals_decimals()) !== $direction && ! $is_free)) {
+            return lang('Sales.payment_amount_invalid');
+        }
+
+        $needs_customer = in_array($payment_type, [lang('Sales.due'), lang('Sales.layby')], true);
+        if ($needs_customer && $this->sale_lib->get_customer() === NEW_ENTRY) {
+            return lang('Sales.payment_needs_customer', [$payment_type]);
+        }
+        if ($payment_type === lang('Sales.layby') && (int) $this->request->getPost('layby_installment_count') < 1) {
+            return lang('Sales.layby_installments_required');
+        }
+
+        $gateway = $this->till_payments->gatewayFor($payment_type);
+        if ($gateway !== null) {
+            try {
+                $this->till_payments->assertUsable(
+                    $gateway,
+                    trim((string) $this->request->getPost('reference_code')),
+                    $amount,
+                    array_column($this->sale_lib->getPayments(), 'reference_code'),
+                );
+            } catch (DomainException $e) {
+                return $e->getMessage();
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -637,6 +720,14 @@ class Sales extends Secure_Controller
             $serialnumber = $this->request->getPost('serialnumber', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $price = parse_decimals($this->request->getPost('price'));
             $quantity = parse_decimals($this->request->getPost('quantity'));
+
+            // The price field is only shown to employees who may change prices;
+            // a posted price from anyone else is ignored.
+            $person_id = $this->employee->get_logged_in_employee_info()->person_id;
+            $cart_line = $this->sale_lib->get_cart()[$line] ?? null;
+            if ($cart_line !== null && ! ($this->employee->has_grant('items', $person_id) && $this->employee->has_grant('sales_change_price', $person_id))) {
+                $price = $cart_line['price'];
+            }
             $discount_type = $this->request->getPost('discount_type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $discount = $discount_type
                 ? parse_quantity($this->request->getPost('discount'))
@@ -661,7 +752,7 @@ class Sales extends Secure_Controller
                 return $this->reload($data);
             }
 
-            $item_location = $this->request->getPost('location', FILTER_SANITIZE_NUMBER_INT);
+            $item_location = (int) $this->request->getPost('location', FILTER_SANITIZE_NUMBER_INT);
             $discounted_total = $this->request->getPost('discounted_total') != ''
                 ? parse_decimals($this->request->getPost('discounted_total') ?? '')
                 : null;
@@ -721,13 +812,24 @@ class Sales extends Secure_Controller
      * @throws ReflectionException
      * @noinspection PhpUnused
      */
-    public function postComplete(): string    // TODO: this function is huge.  Probably should be refactored.
+    public function postComplete(): ResponseInterface|string    // TODO: this function is huge.  Probably should be refactored.
     {
         $sale_id = $this->sale_lib->get_sale_id();
         $data = [];
         $data['dinner_table'] = $this->sale_lib->get_dinner_table();
 
         $data['cart'] = $this->sale_lib->get_cart();
+
+        if (count($data['cart']) === 0) {
+            // A second click, or the page sent again after a refresh: show the
+            // sale that was just made instead of an empty register.
+            $last = $this->session->get('last_completed_sale');
+            if (is_array($last) && time() - $last['time'] < 120) {
+                return redirect()->to(site_url('sales/receipt/' . $last['sale_id']));
+            }
+
+            return $this->reload(['error' => lang('Sales.no_items_in_cart')]);
+        }
 
         $data['include_hsn'] = (bool)$this->config['include_hsn'];
         $__time = time();
@@ -793,6 +895,20 @@ class Sales extends Secure_Controller
             return $this->reload($data);
         }
 
+        // Goods only leave the shop when they are paid for. Quotes and work orders
+        // are paid later, and an invoice may be, as long as we know who owes it.
+        if (in_array($this->sale_lib->get_mode(), ['sale', 'return'], true) && ! $data['payments_cover_total']) {
+            return $this->reload(['error' => lang('Sales.payment_not_cover_total')]);
+        }
+        $needs_customer = $this->sale_lib->is_invoice_mode()
+            || array_intersect([lang('Sales.due'), lang('Sales.layby')], array_column($data['payments'], 'payment_type')) !== [];
+        if ($needs_customer && $customer_id === NEW_ENTRY) {
+            return $this->reload(['error' => lang('Sales.payment_needs_customer', [$this->sale_lib->is_invoice_mode() ? lang('Sales.invoice') : lang('Sales.payment')])]);
+        }
+
+        $data['print_job_count'] = count((array) $this->session->get('sales_print_jobs'));
+        $data['auto_print'] = $this->sale_lib->is_print_after_sale() || $this->has_electronic_payment($data['payments']);
+
         if ($data['cash_mode']) {    // TODO: Convert this to ternary notation
             $data['amount_due'] = $totals['cash_amount_due'];
         } else {
@@ -853,9 +969,10 @@ class Sales extends Secure_Controller
                 $data['cart'] = $this->sale_lib->sort_and_filter_cart($data['cart']);
 
                 if ($data['sale_id_num'] == NEW_ENTRY) {
-                    $data['error_message'] = lang('Sales.transaction_failed');
+                    $data['error'] = lang('Sales.transaction_failed');
                     return $this->reload($data);
                 } else {
+                    $this->after_sale($data['sale_id_num'], $data);
                     $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
                     $data['zimra'] = $this->fiscalize_sale($data['sale_id_num'], $data['total']);
                     $this->sale_lib->clear_all();
@@ -886,6 +1003,10 @@ class Sales extends Secure_Controller
                 $sale_type = SALE_TYPE_WORK_ORDER;
 
                 $data['sale_id_num'] = $this->sale->save_value($sale_id, $data['sale_status'], $data['cart'], $customer_id, $employee_id, $data['comments'], $invoice_number, $work_order_number, $quote_number, $sale_type, $data['payments'], $data['dinner_table'], $tax_details);
+                if ($data['sale_id_num'] == NEW_ENTRY) {
+                    return $this->reload(['error' => lang('Sales.transaction_failed')]);
+                }
+                $this->link_print_jobs($data['sale_id_num']);
                 $this->sale_lib->set_suspended_id($data['sale_id_num']);
 
                 $data['cart'] = $this->sale_lib->sort_and_filter_cart($data['cart']);
@@ -914,6 +1035,10 @@ class Sales extends Secure_Controller
                 $sale_type = SALE_TYPE_QUOTE;
 
                 $data['sale_id_num'] = $this->sale->save_value($sale_id, $data['sale_status'], $data['cart'], $customer_id, $employee_id, $data['comments'], $invoice_number, $work_order_number, $quote_number, $sale_type, $data['payments'], $data['dinner_table'], $tax_details);
+                if ($data['sale_id_num'] == NEW_ENTRY) {
+                    return $this->reload(['error' => lang('Sales.transaction_failed')]);
+                }
+                $this->link_print_jobs($data['sale_id_num']);
                 $this->sale_lib->set_suspended_id($data['sale_id_num']);
 
                 $data['cart'] = $this->sale_lib->sort_and_filter_cart($data['cart']);
@@ -938,9 +1063,10 @@ class Sales extends Secure_Controller
             $data['cart'] = $this->sale_lib->sort_and_filter_cart($data['cart']);
 
             if ($data['sale_id_num'] == NEW_ENTRY) {
-                $data['error_message'] = lang('Sales.transaction_failed');
+                $data['error'] = lang('Sales.transaction_failed');
                 return $this->reload($data);
             } else {
+                $this->after_sale($data['sale_id_num'], $data);
                 $data['barcode'] = $this->barcode_lib->generate_receipt_barcode($data['sale_id']);
                 $data['zimra'] = $this->fiscalize_sale($data['sale_id_num'], $data['total']);
 
@@ -951,20 +1077,70 @@ class Sales extends Secure_Controller
                 }
                 $data['receipt_template_view'] = $receipt_template;
 
-                // A completed counter sale always goes straight to the
-                // receipt printer — the cashier has just taken payment, so
-                // making them tick "Print after Sale" and click Print again
-                // is an extra chance to hand the customer no receipt.
-                $data['print_after_sale'] = true;
-                // Tells the receipt view to show the post-sale printing
-                // status screen ("Printing receipt…" → "Sale complete" →
-                // "Start Another Sale") instead of the plain receipt page.
+                // Shows the "Sale complete" screen on top of the receipt: change
+                // due, printing progress and what to do next.
                 $data['is_new_sale'] = true;
 
                 $this->sale_lib->clear_all();
                 return view('sales/receipt', $data);
             }
         }
+    }
+
+    /**
+     * EcoCash, card, bank and the like: there is no drawer to open and no change
+     * to count, so the receipt prints by itself. Cash waits for the cashier.
+     */
+    private function has_electronic_payment(array $payments): bool
+    {
+        $manual = [lang('Sales.cash'), lang('Sales.cash_adjustment'), lang('Sales.due'), lang('Sales.check')];
+
+        foreach ($payments as $payment) {
+            if (! in_array($payment['payment_type'], $manual, true) && (float) $payment['payment_amount'] != 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Everything that hangs off a finished sale. The sale itself is already
+     * saved, so a problem here is logged and never undoes it.
+     */
+    private function after_sale(int $sale_id, array $data): void
+    {
+        $this->session->set('last_completed_sale', ['sale_id' => $sale_id, 'time' => time()]);
+        $this->till_payments->settle($sale_id, $data['payments']);
+        $this->link_print_jobs($sale_id);
+
+        $layby = array_filter($data['payments'], static fn (array $payment): bool => $payment['payment_type'] === lang('Sales.layby'));
+        if ($layby !== []) {
+            $owed = array_sum(array_column($layby, 'payment_amount'));
+
+            try {
+                (new Layby_lib())->savePlan((array) $this->session->get('sales_layby') + [
+                    'sale_id'        => $sale_id,
+                    'customer_id'    => $this->sale_lib->get_customer(),
+                    'employee_id'    => $this->session->get('person_id'),
+                    'total_amount'   => $data['total'],
+                    'deposit_amount' => $data['total'] - $owed,
+                    'notes'          => 'Sale ' . $data['sale_id'],
+                ]);
+            } catch (\Throwable $e) {
+                log_message('error', "[Till] Layby plan for sale {$sale_id} was not created: " . $e->getMessage());
+            }
+        }
+        $this->session->remove('sales_layby');
+    }
+
+    private function link_print_jobs(int $sale_id): void
+    {
+        $ids = (array) $this->session->get('sales_print_jobs');
+        if ($ids !== []) {
+            db_connect()->table('print_jobs')->whereIn('id', $ids)->where('sale_id', null)->update(['sale_id' => $sale_id]);
+        }
+        $this->session->remove('sales_print_jobs');
     }
 
     /**
@@ -1000,6 +1176,9 @@ class Sales extends Secure_Controller
      */
     public function getSendPdf(int $sale_id, string $type = 'invoice'): ResponseInterface
     {
+        if (! in_array($type, ['invoice', 'tax_invoice', 'quote', 'work_order', 'receipt'], true)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
         $sale_data = $this->_load_sale_data($sale_id);
 
         $result = false;
@@ -1036,8 +1215,6 @@ class Sales extends Secure_Controller
             $message = lang($result ? "Sales." . $type . "_sent" : "Sales." . $type . "_unsent") . ' ' . $to;
         }
 
-        $this->sale_lib->clear_all();
-
         return $this->response->setJSON(['success' => $result, 'message' => $message, 'id' => $sale_id]);
     }
 
@@ -1069,8 +1246,6 @@ class Sales extends Secure_Controller
 
             $message = lang($result ? 'Sales.receipt_sent' : 'Sales.receipt_unsent') . ' ' . $to;
         }
-
-        $this->sale_lib->clear_all();
 
         return $this->response->setJSON(['success' => $result, 'message' => $message, 'id' => $sale_id]);
     }
@@ -1149,6 +1324,29 @@ class Sales extends Secure_Controller
      */
     private function _load_sale_data($sale_id): array    // TODO: Hungarian notation
     {
+        // Sale_lib can only work out a sale's totals by loading it into the
+        // register session. Put the cashier's open sale back afterwards, so that
+        // looking at or reprinting a receipt never empties the cart.
+        $open_sale = $this->session->get();
+
+        try {
+            return $this->read_sale_into_session($sale_id);
+        } finally {
+            foreach (array_keys($this->session->get()) as $key) {
+                if (! array_key_exists($key, $open_sale)) {
+                    $this->session->remove($key);
+                }
+            }
+            $this->session->set($open_sale);
+        }
+    }
+
+    private function read_sale_into_session($sale_id): array
+    {
+        if (! $this->sale->exists((int) $sale_id)) {
+            throw PageNotFoundException::forPageNotFound();
+        }
+
         $this->sale_lib->clear_all();
         $cash_rounding = $this->sale_lib->reset_cash_rounding();
         $data['cash_rounding'] = $cash_rounding;
@@ -1338,6 +1536,9 @@ class Sales extends Secure_Controller
         }
 
         $data['reference_code_payment_types'] = get_reference_code_payment_types();
+        $data['unclaimed_ecocash'] = model(Externalpayment::class)->getUnclaimed('ecocash');
+        $data['ecocash_ready'] = (new Ecocash_lib())->isConfigured();
+        $data['print_jobs_on_sale'] = count((array) $this->session->get('sales_print_jobs'));
 
         $data['items_module_allowed'] = $this->employee->has_grant('items', $this->employee->get_logged_in_employee_info()->person_id);
         $data['change_price'] = $this->employee->has_grant('sales_change_price', $this->employee->get_logged_in_employee_info()->person_id);
@@ -1391,7 +1592,6 @@ class Sales extends Secure_Controller
     public function getReceipt(int $sale_id): string
     {
         $data = $this->_load_sale_data($sale_id);
-        $this->sale_lib->clear_all();
 
         return view('sales/receipt', $data);
     }
@@ -1414,7 +1614,8 @@ class Sales extends Secure_Controller
 
         $row = db_connect()->table('sales')
             ->where('employee_id', $employeeId)
-            ->orderBy('sale_time', 'DESC')
+            ->where('sale_status', COMPLETED)
+            ->orderBy('sale_id', 'DESC')
             ->limit(1)
             ->get()
             ->getRowArray();
@@ -1428,7 +1629,6 @@ class Sales extends Secure_Controller
         // button, so in the desktop app the cashier would then have to
         // click it — or worse, end up in the browser's Save-as-PDF dialog).
         $data = $this->_load_sale_data($row['sale_id']);
-        $this->sale_lib->clear_all();
         $data['print_after_sale'] = true;
 
         return view('sales/receipt', $data);
@@ -1444,7 +1644,6 @@ class Sales extends Secure_Controller
     public function getInvoice(int $sale_id): string
     {
         $data = $this->_load_sale_data($sale_id);
-        $this->sale_lib->clear_all();
 
         return view('sales/' . $data['invoice_view'], $data);
     }
@@ -1461,6 +1660,9 @@ class Sales extends Secure_Controller
         $data = [];
 
         $sale_info = $this->sale->get_info($sale_id)->getRowArray();
+        if ($sale_info === null) {
+            throw PageNotFoundException::forPageNotFound();
+        }
         $data['selected_customer_id'] = $sale_info['customer_id'];
         $data['selected_customer_name'] = $sale_info['customer_name'];
         $employee_info = $this->employee->get_info($sale_info['employee_id']);
@@ -1488,7 +1690,7 @@ class Sales extends Secure_Controller
         $data['balance_due'] = $balance_due != 0;
 
         // Don't allow gift card to be a payment option in a sale transaction edit because it's a complex change
-        $payment_options = $this->sale->get_payment_options(false);
+        $payment_options = keep_payment_types($this->sale->get_payment_options(false), array_column($data['payments'], 'payment_type'));
 
         if ($this->sale_lib->reset_cash_rounding()) {
             $payment_options[lang('Sales.cash_adjustment')] = lang('Sales.cash_adjustment');
@@ -1571,7 +1773,10 @@ class Sales extends Secure_Controller
         $newdate = $this->request->getPost('date', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         $employee_id = $this->employee->get_logged_in_employee_info()->person_id;
         $inventory = model(Inventory::class);
-        $date_formatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], $newdate);
+        $date_formatter = date_create_from_format($this->config['dateformat'] . ' ' . $this->config['timeformat'], (string) $newdate);
+        if ($date_formatter === false || $sale_id === NEW_ENTRY) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Sales.unsuccessfully_updated'), 'id' => $sale_id]);
+        }
         $sale_time = $date_formatter->format('Y-m-d H:i:s');
 
         $sale_data = [
@@ -1923,97 +2128,144 @@ class Sales extends Secure_Controller
     }
 
     /**
-     * @param int $search_item_id
-     * @param array $shopping_cart
-     * @return int|string|null
-     */
-    /**
-     * Initiate EcoCash Payment Charge (USSD Push Prompt)
+     * POST /sales/initiate_ecocash — send the payment prompt to the customer's phone
      */
     public function postInitiateEcocash(): ResponseInterface
     {
-        $phone  = $this->request->getPost('phone', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-        $amount = (float)$this->request->getPost('amount', FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION);
+        $ecocash = new Ecocash_lib();
+        $phone   = (string) $this->request->getPost('phone');
+        $amount  = (float) parse_decimals((string) $this->request->getPost('amount'));
+        $due     = (float) $this->sale_lib->get_amount_due();
 
-        if (empty($phone) || $amount <= 0) {
-            return $this->response->setJSON([
-                'success' => false,
-                'message' => 'Valid phone number and amount are required.',
-            ]);
+        $problem = match (true) {
+            ! $ecocash->isConfigured()        => 'EcoCash is not set up on this till yet.',
+            ! $ecocash->isValidMsisdn($phone) => 'Enter a valid EcoCash number, for example 0771234567.',
+            $amount <= 0                      => lang('Sales.payment_amount_invalid'),
+            round($amount - $due, 2) > 0      => 'The amount is more than what is still due.',
+            default                           => null,
+        };
+        if ($problem !== null) {
+            return $this->response->setJSON(['success' => false, 'message' => $problem]);
         }
 
-        $ecocashLib = new \App\Libraries\Ecocash_lib();
-        $result = $ecocashLib->charge($phone, $amount);
+        $result    = $ecocash->charge($phone, $amount);
+        $reference = $result['clientCorrelator'];
+        // No answer from the gateway does not mean the prompt was not sent, so
+        // the till keeps asking about it.
+        $failed = ! $result['success'] && empty($result['network_error']);
 
-        // Record in external_payments table
-        try {
-            $extPayment = model(\App\Models\Externalpayment::class);
-            $extPayment->save([
-                'gateway'           => 'ecocash',
-                'payment_reference' => $result['clientCorrelator'] ?? ('ECO-' . time()),
-                'amount'            => $amount,
-                'currency'          => 'USD',
-                'status'            => $result['status'] ?? 'PENDING',
-                'customer_phone'    => $result['msisdn'] ?? $phone,
-                'raw_payload'       => json_encode($result),
-            ]);
-        } catch (\Throwable $e) {
-            log_message('error', '[Sales EcoCash Save] ' . $e->getMessage());
-        }
+        model(Externalpayment::class)->insert([
+            'gateway'         => 'ecocash',
+            'reference'       => $reference,
+            'amount'          => number_format($amount, 2, '.', ''),
+            'currency'        => 'USD',
+            'status'          => $failed ? 'failed' : 'pending',
+            'gateway_payload' => json_encode(['msisdn' => $result['msisdn'], 'result' => $result['data'] ?? null]),
+        ]);
 
         return $this->response->setJSON([
-            'success'          => $result['success'],
-            'status'           => $result['status'],
-            'message'          => $result['message'],
-            'clientCorrelator' => $result['clientCorrelator'] ?? '',
-            'phone'            => $result['msisdn'] ?? $phone,
+            'success'   => ! $failed,
+            'message'   => $result['message'],
+            'reference' => $reference,
         ]);
     }
 
     /**
-     * Check EcoCash Transaction Status
+     * GET /sales/check_ecocash/(reference) — has the customer approved it yet?
      */
-    public function getCheckEcocashStatus(string $phone, string $correlator): ResponseInterface
+    public function getCheckEcocashStatus(string $reference): ResponseInterface
     {
-        $ecocashLib = new \App\Libraries\Ecocash_lib();
-        $result = $ecocashLib->lookupStatus($phone, $correlator);
+        return $this->response->setJSON($this->till_payments->refreshEcocash($reference));
+    }
 
-        // The live gateway returns descriptive multi-word statuses, not the
-        // bare keywords this used to require an exact match against — a
-        // customer-approved payment could come back e.g. "TRANSACTION
-        // COMPLETED SUCCESSFULLY" and never be recognized as done.
-        $statusUpper = strtoupper((string) $result['status']);
-        $isComplete = false;
-        foreach (['COMPLETED', 'SUCCESS', 'SUCCESSFUL', 'PAID'] as $doneStatus) {
-            if (str_contains($statusUpper, $doneStatus)) {
-                $isComplete = true;
-                break;
-            }
+    /**
+     * POST /sales/send_to_printing — hand a job to the print shop from the till
+     */
+    public function postSendToPrinting(): ResponseInterface
+    {
+        $details  = trim((string) $this->request->getPost('details'));
+        $deadline = trim((string) $this->request->getPost('deadline'));
+        $quantity = (int) $this->request->getPost('quantity');
+        $price    = (string) $this->request->getPost('price');
+        $time     = $deadline === '' ? null : strtotime($deadline);
+        $sale_id  = (int) $this->request->getPost('sale_id');
+
+        $problem = match (true) {
+            $details === ''                                        => lang('Sales.print_details_required'),
+            $quantity < 1                                          => lang('Sales.print_quantity_invalid'),
+            $time === false                                        => lang('Sales.print_deadline_invalid'),
+            $sale_id > 0 && ! $this->sale->exists($sale_id)        => lang('Sales.transaction_failed'),
+            default                                                => null,
+        };
+        if ($problem !== null) {
+            return $this->response->setJSON(['success' => false, 'message' => $problem]);
         }
 
-        if ($result['success'] && $isComplete) {
-            // Update external payment record
-            try {
-                $extPayment = model(\App\Models\Externalpayment::class);
-                $row = $extPayment->where('payment_reference', $correlator)->first();
-                if ($row) {
-                    $extPayment->update($row['id'], [
-                        'status'      => 'COMPLETED',
-                        'raw_payload' => json_encode($result),
-                    ]);
-                }
-            } catch (\Throwable $e) {
-                log_message('error', '[Sales EcoCash Update] ' . $e->getMessage());
-            }
+        $customer_id = $this->sale_lib->get_customer();
+        if ($sale_id > 0) {
+            $customer_id = (int) ($this->sale->get_info($sale_id)->getRow()->customer_id ?? NEW_ENTRY);
         }
 
-        // The register's polling loop needs to tell "still waiting on the
-        // customer" (success=true, e.g. "PENDING...") apart from "actually
-        // done" (success=true AND isComplete) without re-implementing the
-        // gateway's own status-string matching client-side.
-        $result['complete'] = $isComplete;
+        try {
+            $job = (new Print_shop())->create([
+                'sale_id'      => $sale_id > 0 ? $sale_id : null,
+                'customer_id'  => $customer_id > 0 ? $customer_id : null,
+                'client_phone' => mb_substr(trim((string) $this->request->getPost('phone')), 0, 40) ?: null,
+                'job_type'     => (string) $this->request->getPost('job_type'),
+                'priority'     => (string) $this->request->getPost('priority'),
+                'quantity'     => $quantity,
+                'total_cost'   => $price === '' ? 0 : max(0, (float) parse_decimals($price)),
+                'notes'        => $details,
+                'deadline'     => $time === null ? null : date('Y-m-d H:i:s', $time),
+            ], (int) $this->session->get('person_id'), true);
+        } catch (DomainException $e) {
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
 
-        return $this->response->setJSON($result);
+        if ($sale_id <= 0) {
+            $this->session->set('sales_print_jobs', array_merge((array) $this->session->get('sales_print_jobs'), [(int) $job->id]));
+        }
+
+        return $this->response->setJSON([
+            'success'    => true,
+            'message'    => lang('Sales.print_job_sent', [$job->job_number]),
+            'job_number' => $job->job_number,
+        ]);
+    }
+
+    /**
+     * GET /sales/print_queue — where every open print job is, for the till
+     */
+    public function getPrintQueue(): ResponseInterface
+    {
+        $jobs = array_map(static fn (object $job): array => [
+            'id'       => (int) $job->id,
+            'number'   => $job->job_number,
+            'title'    => (new Print_shop())->describe($job),
+            'customer' => trim((string) $job->customer_name),
+            'status'   => $job->status,
+            'label'    => $job->accepted_at === null && $job->status === 'pending' ? lang('Sales.print_waiting') : Print_shop::LABELS[$job->status] ?? $job->status,
+            'stage'    => $job->status === 'ready' ? 'ready' : ($job->accepted_at === null && $job->status === 'pending' ? 'sent' : 'working'),
+            'urgent'   => $job->priority === 'urgent',
+            'late'     => $job->deadline !== null && $job->deadline < date('Y-m-d H:i:s') && $job->status !== 'ready',
+            'deadline' => $job->deadline === null ? '' : to_datetime(strtotime($job->deadline)),
+            'by'       => trim((string) $job->accepted_by_name),
+        ], model(Printjob::class)->getTillQueue());
+
+        return $this->response->setJSON(['jobs' => $jobs, 'counts' => array_count_values(array_column($jobs, 'stage')) + ['sent' => 0, 'working' => 0, 'ready' => 0]]);
+    }
+
+    /**
+     * POST /sales/print_collected/(:num) — the customer took the finished job
+     */
+    public function postPrintCollected(int $id): ResponseInterface
+    {
+        try {
+            (new Print_shop())->changeStatus($id, 'collected', (int) $this->session->get('person_id'), 'Handed over at the till', 'ready');
+        } catch (DomainException $e) {
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
+
+        return $this->response->setJSON(['success' => true]);
     }
 }
-

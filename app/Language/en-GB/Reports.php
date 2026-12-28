@@ -166,4 +166,12 @@ return [
     "stock_take_variance" => "Variance (+ / -)",
     "stock_take_qty_per_pack" => "Pack Size",
     "stock_take_total_items" => "Total Items",
+    'sales_reports' => 'Sales',
+    'money_reports' => 'Money and VAT',
+    'daily_totals' => 'Daily totals',
+    'every_sale' => 'Every sale',
+    'one_customer' => 'One customer\'s history',
+    'vat' => 'VAT',
+    'all_branches' => 'All branches',
+    'chart' => 'Chart',
 ];

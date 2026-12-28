@@ -87,14 +87,20 @@ class Item_quantity extends Model
      * changes to quantity of an item according to the given amount.
      * if $quantity_change is negative, it will be subtracted,
      * if it is positive, it will be added to the current quantity
+     *
+     * The database does the arithmetic in one statement, so two tills selling
+     * the same item at the same moment cannot overwrite each other's change,
+     * and fractional quantities (metres, litres) are kept.
      */
-    public function change_quantity(int $item_id, int $location_id, int $quantity_change): bool
+    public function change_quantity(int $item_id, int $location_id, float|int|string $quantity_change): bool
     {
-        $quantity_old = $this->get_item_quantity($item_id, $location_id);
-        $quantity_new = $quantity_old->quantity + $quantity_change;
-        $location_detail = ['item_id' => $item_id, 'location_id' => $location_id, 'quantity' => $quantity_new];
+        $table = $this->db->prefixTable('item_quantities');
 
-        return $this->save_value($location_detail, $item_id, $location_id);
+        return (bool) $this->db->query(
+            "INSERT INTO {$table} (item_id, location_id, quantity) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE quantity = quantity + VALUES(quantity)",
+            [$item_id, $location_id, (string) $quantity_change],
+        );
     }
 
     /**

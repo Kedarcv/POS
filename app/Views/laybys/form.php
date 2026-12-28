@@ -15,15 +15,19 @@ $isEdit = $layby && ! empty($layby->id);
 
 <div class="row" style="margin-bottom: 10px;">
     <div class="col-xs-12">
-        <a href="<?= base_url('laybys') ?>" class="btn btn-default btn-sm"><i class="bi bi-arrow-left"></i> Back to Laybys</a>
+        <a href="<?= base_url('laybys') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-arrow-left"></i> Back to Laybys</a>
     </div>
 </div>
 
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
-        <h3 style="margin: 0;"><i class="bi bi-calendar-check"></i> <?= esc($title) ?></h3>
+        <h3 style="margin: 0;"><i class="glyphicon glyphicon-calendar"></i> <?= esc($title) ?></h3>
     </div>
 </div>
+
+<?php if (session()->has('error')): ?>
+<div class="alert alert-danger"><?= esc(session('error')) ?></div>
+<?php endif; ?>
 
 <?php if (session()->has('message')): ?>
 <div class="alert alert-success"><?= session('message') ?></div>
@@ -70,12 +74,12 @@ $isEdit = $layby && ! empty($layby->id);
         <!-- Total Amount + Deposit -->
         <div class="form-group">
             <div class="col-xs-4">
-                <label class="control-label">Total Amount (ZWL) <span style="color:red;">*</span></label>
+                <label class="control-label">Total Amount (<?= esc($config['currency_symbol']) ?>) <span style="color:red;">*</span></label>
                 <input type="number" step="0.01" name="total_amount" id="total_amount" class="form-control"
                        value="<?= $isEdit ? $layby->total_amount : set_value('total_amount', '0.00') ?>" required />
             </div>
             <div class="col-xs-4">
-                <label class="control-label">Deposit Amount (ZWL)</label>
+                <label class="control-label">Deposit Amount (<?= esc($config['currency_symbol']) ?>)</label>
                 <input type="number" step="0.01" name="deposit_amount" id="deposit_amount" class="form-control"
                        value="<?= $isEdit ? $layby->deposit_amount : set_value('deposit_amount', '0.00') ?>" />
             </div>
@@ -120,10 +124,10 @@ $isEdit = $layby && ! empty($layby->id);
             <div class="panel-heading"><strong>Payment Summary</strong></div>
             <div class="panel-body" style="padding: 10px 15px;">
                 <div class="row">
-                    <div class="col-xs-3"><strong>Interest Amount:</strong> <span id="calc_interest">ZWL 0.00</span></div>
-                    <div class="col-xs-3"><strong>Total with Interest:</strong> <span id="calc_total">ZWL 0.00</span></div>
-                    <div class="col-xs-3"><strong>Balance:</strong> <span id="calc_balance">ZWL 0.00</span></div>
-                    <div class="col-xs-3"><strong>Per Installment:</strong> <span id="calc_per_installment">ZWL 0.00</span></div>
+                    <div class="col-xs-3"><strong>Interest Amount:</strong> <span id="calc_interest"></span></div>
+                    <div class="col-xs-3"><strong>Total with Interest:</strong> <span id="calc_total"></span></div>
+                    <div class="col-xs-3"><strong>Balance:</strong> <span id="calc_balance"></span></div>
+                    <div class="col-xs-3"><strong>Per Installment:</strong> <span id="calc_per_installment"></span></div>
                 </div>
             </div>
         </div>
@@ -138,7 +142,7 @@ $isEdit = $layby && ! empty($layby->id);
 
         <div class="form-group">
             <div class="col-xs-12">
-                <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> <?= $isEdit ? 'Update Layby' : 'Create Layby' ?></button>
+                <button type="submit" class="btn btn-success"><i class="glyphicon glyphicon-ok"></i> <?= $isEdit ? 'Update Layby' : 'Create Layby' ?></button>
                 <a href="<?= base_url('laybys') ?>" class="btn btn-default">Cancel</a>
             </div>
         </div>
@@ -149,6 +153,8 @@ $isEdit = $layby && ! empty($layby->id);
 
 <script type="text/javascript">
 $(document).ready(function() {
+    const currencySymbol = <?= json_encode($config['currency_symbol']) ?>;
+
     function recalculate() {
         var total = parseFloat($('#total_amount').val()) || 0;
         var deposit = parseFloat($('#deposit_amount').val()) || 0;
@@ -160,10 +166,10 @@ $(document).ready(function() {
         var balance = totalWithInterest - deposit;
         var perInstallment = count > 0 ? balance / count : balance;
 
-        $('#calc_interest').text('ZWL ' + interestAmt.toFixed(2));
-        $('#calc_total').text('ZWL ' + totalWithInterest.toFixed(2));
-        $('#calc_balance').text('ZWL ' + Math.max(0, balance).toFixed(2));
-        $('#calc_per_installment').text('ZWL ' + perInstallment.toFixed(2));
+        $('#calc_interest').text(currencySymbol +  interestAmt.toFixed(2));
+        $('#calc_total').text(currencySymbol +  totalWithInterest.toFixed(2));
+        $('#calc_balance').text(currencySymbol +  Math.max(0, balance).toFixed(2));
+        $('#calc_per_installment').text(currencySymbol +  perInstallment.toFixed(2));
     }
 
     $('#total_amount, #deposit_amount, #interest_rate, #installment_count').on('input change', recalculate);

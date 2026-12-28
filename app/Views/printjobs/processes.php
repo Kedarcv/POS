@@ -16,9 +16,9 @@
         <div style="display:flex; justify-content:space-between; align-items:center;">
             <h3 style="margin:0;">
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
-                <i class="bi bi-sliders"></i> <?= esc($title) ?>
+                <i class="glyphicon glyphicon-tasks"></i> <?= esc($title) ?>
             </h3>
-            <button class="btn btn-success btn-sm" id="add_process_btn"><i class="bi bi-plus-lg"></i> Add Process</button>
+            <button class="btn btn-success btn-sm" id="add_process_btn"><i class="glyphicon glyphicon-plus"></i> Add Process</button>
         </div>
     </div>
 </div>
@@ -37,9 +37,9 @@
                         <span class="label label-<?= $p->is_active ? 'success' : 'default' ?>"><?= $p->is_active ? 'Active' : 'Inactive' ?></span>
                         <span class="label label-info"><?= esc($pricing_bases[$p->pricing_basis] ?? $p->pricing_basis) ?></span>
                         <button class="btn btn-xs btn-default edit-process"
-                            data-json='<?= esc(json_encode($p), 'attr') ?>'><i class="bi bi-pencil"></i> Edit</button>
+                            data-json='<?= esc(json_encode($p), 'attr') ?>'><i class="glyphicon glyphicon-pencil"></i> Edit</button>
                         <?= form_open('printjobs/delete_process/' . $p->id, 'style="display:inline;" onsubmit="return confirm(\'Delete this process?\');"') ?>
-                            <button type="submit" class="btn btn-xs btn-danger"><i class="bi bi-trash"></i></button>
+                            <button type="submit" class="btn btn-xs btn-danger"><i class="glyphicon glyphicon-trash"></i></button>
                         <?= form_close() ?>
                     </span>
                 </div>
@@ -184,7 +184,7 @@
                 <thead><tr><th style="width:30%;">Channel</th><th style="width:45%;">Stock material</th><th style="width:20%;">ml / m²</th><th></th></tr></thead>
                 <tbody></tbody>
             </table>
-            <button type="button" class="btn btn-xs btn-default" id="p_add_channel"><i class="bi bi-plus-lg"></i> Add channel</button>
+            <button type="button" class="btn btn-xs btn-default" id="p_add_channel"><i class="glyphicon glyphicon-plus"></i> Add channel</button>
         </div>
         <div class="modal-footer">
             <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">Cancel</button>

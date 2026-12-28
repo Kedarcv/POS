@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Неможливо додати товар на отримання.",
     "unsuccessfully_updated"       => "Помилка отримання оновлення.",
     "update"                       => "Редагувати",
+    'transfer_insufficient_stock' => '',
 ];

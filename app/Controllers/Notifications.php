@@ -8,6 +8,8 @@ use App\Models\Notification;
 
 class Notifications extends Secure_Controller
 {
+    private Notification $notification;
+
     public function __construct()
     {
         parent::__construct('');  // No module check — notifications are system-wide
@@ -24,8 +26,7 @@ class Notifications extends Secure_Controller
         $personId   = (int) $employee->person_id;
         $notifications = $this->notification->where('person_id', $personId)
             ->orderBy('created_at', 'DESC')
-            ->limit(50)
-            ->findAll();
+            ->findAll(50);
 
         return $this->response->setJSON([
             'notifications' => $notifications,
@@ -41,7 +42,8 @@ class Notifications extends Secure_Controller
         }
 
         return $this->response->setJSON([
-            'count' => $this->notification->getUnreadCount((int) $employee->person_id),
+            'count'     => $this->notification->getUnreadCount((int) $employee->person_id),
+            'latest_id' => $this->notification->getLatestId((int) $employee->person_id),
         ]);
     }
 
@@ -101,7 +103,7 @@ class Notifications extends Secure_Controller
 
     public function read(int $id = 0)
     {
-        $this->notification->markRead($id);
+        $this->notification->markRead($id, (int) $this->session->get('person_id'));
 
         return $this->response->setJSON(['success' => true]);
     }

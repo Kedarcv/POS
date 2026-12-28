@@ -1,6 +1,6 @@
 <?php
 /**
- * @var array $allowed_modules
+ * @var array $menu
  */
 ?>
 
@@ -13,10 +13,10 @@
 <h3 class="text-center"><?= lang('Common.welcome_message') ?></h3>
 
 <div id="office_module_list">
-    <?php foreach ($allowed_modules as $module) { ?>
-        <div class="module_item" title="<?= lang("Module.$module->module_id" . '_desc') ?>">
-            <a href="<?= base_url($module->module_id) ?>"><img src="<?= base_url("images/menubar/$module->module_id.svg") ?>" style="border-width: 0; height: 64px; max-width: 64px;" alt="Menubar Image"></a>
-            <a href="<?= base_url($module->module_id) ?>"><?= lang("Module.$module->module_id") ?></a>
+    <?php foreach (array_merge(...array_column($menu, 'items')) as $page) { ?>
+        <div class="module_item" title="<?= lang("Module.{$page}_desc") ?>">
+            <a href="<?= base_url($page) ?>"><img src="<?= base_url("images/menubar/{$page}.svg") ?>" style="border-width: 0; height: 64px; max-width: 64px;" alt=""></a>
+            <a href="<?= base_url($page) ?>"><?= lang("Module.{$page}") ?></a>
         </div>
     <?php } ?>
 </div>

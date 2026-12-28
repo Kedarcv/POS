@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Kann Artikel nicht zum Eingang hinzufügen",
     "unsuccessfully_updated"       => "Eingang nicht erfolgreich geändert",
     "update"                       => "Ändern",
+    'transfer_insufficient_stock' => '',
 ];

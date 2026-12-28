@@ -54,6 +54,28 @@ a.none {
     width: 24px;
 }
 
+.navbar .dropdown-menu img {
+    width: 20px;
+    margin-right: 8px;
+}
+
+.navbar .dropdown-menu>li>a {
+    padding: 9px 20px 9px 14px;
+}
+
+.report-list .list-group-item {
+    display: flex;
+    padding: 0;
+}
+
+.report-list .list-group-item a {
+    padding: 11px 15px;
+}
+
+.report-list .list-group-item a:first-child {
+    flex: 1;
+}
+
 .wrapper {
     font-size: 13px;
 }

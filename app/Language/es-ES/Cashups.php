@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "Convertir en Efectivo = -",
     "update"                     => "Actualizar Turno",
     "warning"                    => "No enviar a menos que sea Abierto o Cerrado en el día",
+    'closed_amount_bank' => '',
 ];

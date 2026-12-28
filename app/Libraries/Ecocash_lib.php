@@ -18,14 +18,58 @@ class Ecocash_lib
 
     public function __construct()
     {
-        $this->username       = env('ECOCASH_USERNAME', 'BEAMEDIT');
-        $this->password       = env('ECOCASH_PASSWORD', 'KUct@^$cVtfK3n0h');
-        $this->merchantCode   = env('ECOCASH_MERCHANT_CODE', '004947');
-        $this->merchantNumber = env('ECOCASH_MERCHANT_NUMBER', '787722347');
+        $this->username       = (string) env('ECOCASH_USERNAME', '');
+        $this->password       = (string) env('ECOCASH_PASSWORD', '');
+        $this->merchantCode   = (string) env('ECOCASH_MERCHANT_CODE', '');
+        $this->merchantNumber = (string) env('ECOCASH_MERCHANT_NUMBER', '');
 
         $this->chargeUrl = env('ECOCASH_CHARGE_URL', 'https://payonline.ecocash.co.zw/ecocashGateway/payment/v1/transactions/amount/');
         $this->lookupUrl = env('ECOCASH_LOOKUP_URL', 'https://payonline.ecocash.co.zw/ecocashGateway/payment/v1/{endUserId}/transactions/amount/{clientCorrelator}/');
         $this->refundUrl = env('ECOCASH_REFUND_URL', 'https://payonline.ecocash.co.zw/ecocashGateway/payment/v1/transactions/refund/');
+    }
+
+    public function isConfigured(): bool
+    {
+        return $this->username !== '' && $this->password !== '' && $this->merchantCode !== '';
+    }
+
+    /**
+     * Zimbabwean mobile number in the form 2637XXXXXXXX.
+     */
+    public function isValidMsisdn(string $phone): bool
+    {
+        return preg_match('/^2637\d{8}$/', $this->formatMsisdn($phone)) === 1;
+    }
+
+    /**
+     * What a gateway status means for the sale: completed, failed or pending.
+     *
+     * The gateway answers in phrases ("PENDING SUBSCRIBER VALIDATION"), and
+     * failures are checked first so "UNSUCCESSFUL" is never read as success.
+     */
+    public static function outcome(string $status, bool $networkError = false): string
+    {
+        if ($networkError) {
+            return 'pending';
+        }
+        $status = strtoupper($status);
+
+        foreach (['FAIL', 'UNSUCCESS', 'NOT SUCCESS', 'DECLIN', 'CANCEL', 'REJECT', 'EXPIRE', 'TIMEOUT', 'TIMED OUT', 'INSUFFICIENT', 'INVALID', 'ERROR', 'DENIED', 'UNPAID'] as $word) {
+            if (str_contains($status, $word)) {
+                return 'failed';
+            }
+        }
+        if (str_contains($status, 'PENDING')) {
+            return 'pending';
+        }
+
+        foreach (['COMPLETED', 'SUCCESS', 'PAID'] as $word) {
+            if (str_contains($status, $word)) {
+                return 'completed';
+            }
+        }
+
+        return 'pending';
     }
 
     /**
@@ -60,7 +104,8 @@ class Ecocash_lib
     public function charge(string $phone, float $amount, string $referenceCode = '', string $remarks = ''): array
     {
         $msisdn = $this->formatMsisdn($phone);
-        $clientCorrelator = 'POS-' . time() . '-' . rand(100, 999);
+        // Letters and digits only: it doubles as the reference code on the sale.
+        $clientCorrelator = 'POS' . date('ymdHis') . random_int(1000, 9999);
         $referenceCode = $referenceCode ?: $clientCorrelator;
         // This is what shows up on the customer's phone prompt — the real
         // sale flow (Sales::postInitiateEcocash) never passes a custom
@@ -129,7 +174,7 @@ class Ecocash_lib
      */
     public function refund(string $originalClientCorrelator, float $amount, string $remarks = ''): array
     {
-        $refundCorrelator = 'REF-' . time() . '-' . rand(100, 999);
+        $refundCorrelator = 'REF' . date('ymdHis') . random_int(1000, 9999);
         $remarks = $remarks ?: 'Refund for transaction ' . $originalClientCorrelator;
 
         $payload = [
@@ -156,6 +201,10 @@ class Ecocash_lib
      */
     protected function sendRequest(string $method, string $url, ?array $data = null): array
     {
+        if (! $this->isConfigured()) {
+            return ['success' => false, 'status' => 'FAILED', 'message' => 'EcoCash is not set up on this till yet.'];
+        }
+
         $ch = curl_init();
 
         $headers = [
@@ -188,6 +237,7 @@ class Ecocash_lib
                 'success' => false,
                 'status'  => 'FAILED',
                 'message' => 'Network error: ' . $curlError,
+                'network_error' => true,
             ];
         }
 
@@ -195,21 +245,9 @@ class Ecocash_lib
 
         log_message('info', '[EcoCash API Response] HTTP Code: ' . $httpCode . ' Body: ' . $result);
 
-        $status = $decoded['transactionOperationStatus'] ?? ($httpCode >= 200 && $httpCode < 300 ? 'SUCCESS' : 'FAILED');
-
-        // The live gateway returns descriptive multi-word statuses (e.g.
-        // "PENDING SUBSCRIBER VALIDATION" while it waits for the customer to
-        // approve the prompt on their phone), not the bare keywords this
-        // used to match exactly — every real charge was misreported as
-        // failed even when the prompt was sent successfully.
-        $statusUpper = strtoupper($status);
-        $success = false;
-        foreach (['SUCCESS', 'COMPLETED', 'PENDING', 'PAID', 'SUCCESSFUL'] as $okStatus) {
-            if (str_contains($statusUpper, $okStatus)) {
-                $success = true;
-                break;
-            }
-        }
+        // A reply without a status says nothing about whether money moved.
+        $status  = (string) ($decoded['transactionOperationStatus'] ?? ($httpCode >= 200 && $httpCode < 300 ? 'PENDING' : 'FAILED'));
+        $success = self::outcome($status) !== 'failed';
 
         return [
             'success'      => $success,
@@ -217,7 +255,7 @@ class Ecocash_lib
             'status'       => $status,
             'data'         => $decoded,
             'message'      => $decoded['message'] ?? $decoded['description'] ?? ($success ? 'Request processed successfully' : 'EcoCash transaction failed'),
-            'raw_response' => $result,
+            'network_error' => $httpCode >= 500,
         ];
     }
 }

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Ürünler alıma eklenemedi.",
     "unsuccessfully_updated"       => "Alım güncellenemedi.",
     "update"                       => "Düzenle",
+    'transfer_insufficient_stock' => '',
 ];

@@ -1,3 +1,4 @@
+<?php use App\Libraries\Shop_features; ?>
 <?= view('partial/header') ?>
 
 <script type="text/javascript">
@@ -32,12 +33,16 @@
     <li role="presentation">
         <a data-toggle="tab" href="#shortcuts_tab" title="<?= lang('Config.shortcuts_configuration') ?>"><?= lang('Config.shortcuts') ?></a>
     </li>
+    <?php if (Shop_features::rewards()) { ?>
     <li role="presentation">
         <a data-toggle="tab" href="#reward_tab" title="<?= lang('Config.reward_configuration') ?>"><?= lang('Config.reward') ?></a>
     </li>
+    <?php } ?>
+    <?php if (Shop_features::tables()) { ?>
     <li role="presentation">
         <a data-toggle="tab" href="#table_tab" title="<?= lang('Config.table_configuration') ?>"><?= lang('Config.table') ?></a>
     </li>
+    <?php } ?>
     <li role="presentation">
         <a data-toggle="tab" href="#system_tab" title="<?= lang('Config.system_conf') ?>"><?= lang('Config.system_conf') ?></a>
     </li>
@@ -71,12 +76,16 @@
     <div class="tab-pane" id="shortcuts_tab">
         <?= view('configs/shortcuts_config') ?>
     </div>
+    <?php if (Shop_features::rewards()) { ?>
     <div class="tab-pane" id="reward_tab">
         <?= view('configs/reward_config') ?>
     </div>
+    <?php } ?>
+    <?php if (Shop_features::tables()) { ?>
     <div class="tab-pane" id="table_tab">
         <?= view('configs/table_config') ?>
     </div>
+    <?php } ?>
     <div class="tab-pane" id="system_tab">
         <?= view('configs/system_config') ?>
     </div>

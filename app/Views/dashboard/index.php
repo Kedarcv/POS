@@ -12,7 +12,8 @@
         margin-bottom: 15px;
     }
     .kpi-card .kpi-value {
-        font-size: 28px;
+        font-size: clamp(15px, 1.9vw, 24px);
+        white-space: nowrap;
         font-weight: 700;
         line-height: 1.2;
     }

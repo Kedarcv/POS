@@ -27,6 +27,7 @@ use App\Models\Reports\Summary_sales;
 use App\Models\Reports\Summary_sales_taxes;
 use App\Models\Reports\Summary_suppliers;
 use App\Models\Reports\Summary_taxes;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\OSPOS;
 use Config\Services;
@@ -93,8 +94,7 @@ class Reports extends Secure_Controller
 
             // Check access to report submodule
             if (!$this->employee->has_grant('reports_' . $submodule_id, $this->employee->get_logged_in_employee_info()->person_id)) {
-                header('Location: ' . base_url('no_access/reports/reports_' . $submodule_id));
-                exit();
+                throw new RedirectException(redirect()->to(base_url('no_access/reports/reports_' . $submodule_id)));
             }
         }
 
@@ -1256,12 +1256,10 @@ class Reports extends Secure_Controller
         return [
             'all'           => lang('Common.none_selected_text'),
             'cash'          => lang('Sales.cash'),
+            'ecocash'       => lang('Sales.ecocash'),
+            'card'          => lang('Sales.card'),
             'due'           => lang('Sales.due'),
-            'check'         => lang('Sales.check'),
-            'credit'        => lang('Sales.credit'),
-            'debit'         => lang('Sales.debit'),
             'bank_transfer' => lang('Sales.bank_transfer'),
-            'wallet'        => lang('Sales.wallet'),
             'invoices'      => lang('Sales.invoice')
         ];
     }

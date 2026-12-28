@@ -42,19 +42,23 @@ if ($customer) {
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;">
-                <i class="bi bi-calendar-check"></i>
+                <i class="glyphicon glyphicon-calendar"></i>
                 <?= esc($layby->layby_number) ?>
                 <span class="label label-<?= $status_colors[$layby->status] ?? 'default' ?>" style="font-size: 0.6em; vertical-align: middle;">
                     <?= lang('Laybys.' . $layby->status) ?>
                 </span>
             </h3>
             <div>
-                <a href="<?= base_url('laybys/edit/' . $layby->id) ?>" class="btn btn-default btn-sm"><i class="bi bi-pencil"></i> Edit</a>
-                <a href="<?= base_url('laybys') ?>" class="btn btn-default btn-sm"><i class="bi bi-arrow-left"></i> Back</a>
+                <a href="<?= base_url('laybys/edit/' . $layby->id) ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-pencil"></i> Edit</a>
+                <a href="<?= base_url('laybys') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-arrow-left"></i> Back</a>
             </div>
         </div>
     </div>
 </div>
+
+<?php if (session()->has('error')): ?>
+<div class="alert alert-danger"><?= esc(session('error')) ?></div>
+<?php endif; ?>
 
 <?php if (session()->has('message')): ?>
 <div class="alert alert-success"><?= session('message') ?></div>
@@ -119,10 +123,10 @@ if ($customer) {
                     <div class="col-xs-6">
                         <strong>Document Signed:</strong>
                         <?php if ($layby->document_signed): ?>
-                            <span class="label label-success"><i class="bi bi-check-lg"></i> Signed</span>
+                            <span class="label label-success"><i class="glyphicon glyphicon-ok"></i> Signed</span>
                         <?php else: ?>
                             <?= form_open('laybys/mark_signed/' . $layby->id, ['style' => 'display:inline;']) ?>
-                                <button type="submit" class="btn btn-xs btn-warning"><i class="bi bi-pencil"></i> Mark Signed</button>
+                                <button type="submit" class="btn btn-xs btn-warning"><i class="glyphicon glyphicon-pencil"></i> Mark Signed</button>
                             <?= form_close() ?>
                         <?php endif; ?>
                     </div>
@@ -143,16 +147,16 @@ if ($customer) {
             <div class="panel-body text-center" style="padding: 15px;">
                 <?php if ($layby->status === 'active'): ?>
                     <button class="btn btn-success btn-lg" data-toggle="modal" data-target="#paymentModal">
-                        <i class="bi bi-cash-stack"></i> Record Payment
+                        <i class="glyphicon glyphicon-usd"></i> Record Payment
                     </button>
                     <br><br>
                     <?= form_open('laybys/cancel/' . $layby->id, ['style' => 'display:inline;', 'onsubmit' => "return confirm('Cancel this layby?')"]) ?>
-                        <button type="submit" class="btn btn-danger btn-sm"><i class="bi bi-x-lg"></i> Cancel Layby</button>
+                        <button type="submit" class="btn btn-danger btn-sm"><i class="glyphicon glyphicon-remove"></i> Cancel Layby</button>
                     <?= form_close() ?>
                 <?php elseif ($layby->status === 'paid'): ?>
-                    <span class="text-success" style="font-size: 1.3em;"><i class="bi bi-check-circle-fill"></i> Fully Paid</span>
+                    <span class="text-success" style="font-size: 1.3em;"><i class="glyphicon glyphicon-ok-sign"></i> Fully Paid</span>
                 <?php elseif ($layby->status === 'cancelled'): ?>
-                    <span class="text-muted" style="font-size: 1.3em;"><i class="bi bi-x-circle"></i> Cancelled</span>
+                    <span class="text-muted" style="font-size: 1.3em;"><i class="glyphicon glyphicon-remove-circle"></i> Cancelled</span>
                 <?php endif; ?>
             </div>
         </div>
@@ -163,7 +167,7 @@ if ($customer) {
 <div class="row">
     <div class="col-xs-12">
         <div class="panel panel-default">
-            <div class="panel-heading"><strong><i class="bi bi-list-ol"></i> <?= lang('Laybys.installment_schedule') ?></strong></div>
+            <div class="panel-heading"><strong><i class="glyphicon glyphicon-list"></i> <?= lang('Laybys.installment_schedule') ?></strong></div>
             <table class="table table-striped table-bordered" style="margin-bottom: 0;">
                 <thead>
                     <tr>
@@ -206,7 +210,7 @@ if ($customer) {
                         <td>
                             <?php if ($inst->status !== 'paid' && $layby->status === 'active'): ?>
                             <button class="btn btn-xs btn-success" onclick="openPayModal(<?= $inst->id ?>, <?= $inst->amount_due - $inst->amount_paid ?>)">
-                                <i class="bi bi-cash"></i> Pay
+                                <i class="glyphicon glyphicon-usd"></i> Pay
                             </button>
                             <?php endif; ?>
                         </td>
@@ -227,7 +231,7 @@ if ($customer) {
             <input type="hidden" name="installment_id" id="pay_installment_id" value="" />
             <div class="modal-header">
                 <button type="button" class="close" data-dismiss="modal"><span>&times;</span></button>
-                <h4 class="modal-title"><i class="bi bi-cash-stack"></i> Record Payment</h4>
+                <h4 class="modal-title"><i class="glyphicon glyphicon-usd"></i> Record Payment</h4>
             </div>
             <div class="modal-body">
                 <div class="form-group">
@@ -253,7 +257,7 @@ if ($customer) {
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-default" data-dismiss="modal">Cancel</button>
-                <button type="submit" class="btn btn-success"><i class="bi bi-check-lg"></i> Record Payment</button>
+                <button type="submit" class="btn btn-success"><i class="glyphicon glyphicon-ok"></i> Record Payment</button>
             </div>
             <?= form_close() ?>
         </div>
@@ -264,7 +268,7 @@ if ($customer) {
 <script type="text/javascript">
 function openPayModal(installmentId, maxAmount) {
     $('#pay_installment_id').val(installmentId);
-    $('#pay_amount_due').val('ZWL ' + maxAmount.toFixed(2));
+    $('#pay_amount_due').val('<?= esc(config(\Config\OSPOS::class)->settings['currency_symbol'], 'js') ?>' + maxAmount.toFixed(2));
     $('#pay_amount').val(maxAmount.toFixed(2)).attr('max', maxAmount);
     $('#pay_form').attr('action', '<?= base_url('laybys/pay/') ?>' + '/' + installmentId);
     $('#paymentModal').modal('show');

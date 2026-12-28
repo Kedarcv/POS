@@ -46,4 +46,11 @@ return [
     'timeclocks_categories' => "",
     'timeclocks_categories_desc' => "",
     'timeclocks_desc' => "",
+    'branches' => '',
+    'branches_desc' => '',
+    'group_printing' => '',
+    'group_customers' => '',
+    'group_stock' => '',
+    'group_money' => '',
+    'group_settings' => '',
 ];

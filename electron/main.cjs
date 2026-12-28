@@ -14,8 +14,11 @@ let dbProcess = null;
 let isQuitting = false;
 let startupFailed = false;
 let printJobSyncTimer = null;
+let workerProcess = null;
+let workerTimer = null;
 
 const PRINT_JOB_SYNC_INTERVAL_MS = 30000;
+const WORKER_RESTART_MS = 30 * 1000;
 
 const APP_NAME = 'BeamLink POS';
 
@@ -1098,6 +1101,7 @@ async function startup() {
 
     await createMainWindow();
     startPrintJobAutoSync();
+    startSyncWorker();
     log('Startup complete');
 }
 
@@ -1137,8 +1141,39 @@ function startPrintJobAutoSync() {
     poll(); // don't wait a full interval for the first pull
 }
 
+// Keeps this branch and head office in step and sends queued messages, even
+// when no page is open. The worker stops by itself every hour so it never
+// grows old; it is started again whenever it ends.
+function startSyncWorker() {
+    if (isQuitting || workerProcess) return;
+
+    const child = spawn(phpBinary, [sparkScript, 'sync:worker'], {
+        cwd: rootPath,
+        windowsHide: true,
+        env: { ...process.env, OSPOS_DATA_DIR: dataDir, PHPRC: phpDir },
+    });
+    workerProcess = child;
+    pipeToLog(child, 'worker');
+    child.on('error', (err) => log(`Background worker could not start: ${err.message}`));
+    child.on('close', (code) => {
+        workerProcess = null;
+        if (isQuitting) return;
+        log(`Background worker ended with code ${code}, starting it again`);
+        workerTimer = setTimeout(startSyncWorker, code === 0 ? 1000 : WORKER_RESTART_MS);
+    });
+}
+
+async function stopSyncWorker() {
+    clearTimeout(workerTimer);
+    if (!workerProcess || !workerProcess.pid) return;
+    const pid = workerProcess.pid;
+    workerProcess = null;
+    await new Promise((resolve) => treeKill(pid, 'SIGTERM', () => resolve()));
+}
+
 async function shutdown() {
     log('Shutting down');
+    await stopSyncWorker();
     if (printJobSyncTimer) {
         clearInterval(printJobSyncTimer);
         printJobSyncTimer = null;

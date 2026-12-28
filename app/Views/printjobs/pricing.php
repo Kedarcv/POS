@@ -15,16 +15,17 @@ $type_labels = [
 ?>
 
 <?= view('partial/header') ?>
+<?= view('partial/flash') ?>
 
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;">
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
-                <i class="bi bi-currency-dollar"></i> <?= esc($title) ?>
+                <i class="glyphicon glyphicon-usd"></i> <?= esc($title) ?>
             </h3>
             <button class="btn btn-success btn-sm" data-toggle="modal" data-target="#addPricingModal">
-                <i class="bi bi-plus-lg"></i> Add Pricing
+                <i class="glyphicon glyphicon-plus"></i> Add Pricing
             </button>
         </div>
     </div>
@@ -73,10 +74,10 @@ $type_labels = [
                                         data-price="<?= $p->price_per_unit ?>"
                                         data-fee="<?= $p->setup_fee ?>"
                                         title="Edit">
-                                        <i class="bi bi-pencil"></i>
+                                        <i class="glyphicon glyphicon-pencil"></i>
                                     </button>
                                     <?= form_open('printjobs/delete_pricing/' . $p->id, 'style="display:inline;" onsubmit="return confirm(\'Delete?\');"') ?>
-                                        <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="bi bi-trash"></i></button>
+                                        <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="glyphicon glyphicon-trash"></i></button>
                                     <?= form_close() ?>
                                 </td>
                             </tr>

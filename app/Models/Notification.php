@@ -36,8 +36,12 @@ class Notification extends Model
         return $this->where('person_id', $personId)
             ->where('is_read', 0)
             ->orderBy('created_at', 'DESC')
-            ->limit($limit)
-            ->findAll();
+            ->findAll($limit);
+    }
+
+    public function getLatestId(int $personId): int
+    {
+        return (int) ($this->builder()->selectMax('id')->where('person_id', $personId)->get()->getRow()->id ?? 0);
     }
 
     public function getUnreadCount(int $personId): int
@@ -47,9 +51,9 @@ class Notification extends Model
             ->countAllResults();
     }
 
-    public function markRead(int $id): bool
+    public function markRead(int $id, int $personId): bool
     {
-        return $this->update($id, ['is_read' => 1]);
+        return $this->where(['id' => $id, 'person_id' => $personId])->set(['is_read' => 1])->update();
     }
 
     public function markAllRead(int $personId): bool
@@ -67,8 +71,7 @@ class Notification extends Model
         return $this->where('person_id', $personId)
             ->where('created_at >', $sinceDate)
             ->orderBy('created_at', 'DESC')
-            ->limit($limit)
-            ->findAll();
+            ->findAll($limit);
     }
 
     public function broadcastToAll(string $title, string $message = '', string $type = 'system', ?string $link = null): int
@@ -79,6 +82,30 @@ class Notification extends Model
         foreach ($employees as $emp) {
             $result = $this->createNotification((int) $emp->person_id, $title, $message, $type, $link);
             if ($result !== false) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    /**
+     * Tell every active employee who can use a module, except the one who
+     * caused the notification.
+     */
+    public function broadcastToGrant(string $permission, string $title, string $message, string $type, ?string $link, ?int $exceptPersonId = null): int
+    {
+        $people = $this->db->table('grants AS g')
+            ->select('g.person_id')
+            ->join('employees AS e', 'e.person_id = g.person_id')
+            ->where('g.permission_id', $permission)
+            ->where('e.deleted', 0)
+            ->get()->getResult();
+        $count = 0;
+
+        foreach ($people as $person) {
+            if ((int) $person->person_id !== $exceptPersonId
+                && $this->createNotification((int) $person->person_id, $title, $message, $type, $link) !== false) {
                 $count++;
             }
         }

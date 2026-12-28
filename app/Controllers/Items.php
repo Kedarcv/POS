@@ -692,30 +692,34 @@ class Items extends Secure_Controller
             $stock_locations = $this->stock_location->get_undeleted_all()->getResultArray();
 
             foreach ($stock_locations as $location) {
-                $updated_quantity = parse_quantity($this->request->getPost('quantity_' . $location['location_id']));
+                $location_id     = (int) $location['location_id'];
+                $posted_quantity = $this->request->getPost('quantity_' . $location_id);
 
-                if ($item_data['item_type'] === ITEM_TEMP) {
-                    $updated_quantity = 0;
+                if ($posted_quantity === null && ! $new_item) {
+                    continue; // The form did not include this location: leave its stock alone.
                 }
 
-                $location_detail = [
-                    'item_id'     => $item_id,
-                    'location_id' => $location['location_id'],
-                    'quantity'    => $updated_quantity,
-                ];
+                $updated_quantity = $item_data['item_type'] === ITEM_TEMP ? 0.0 : (float) parse_quantity($posted_quantity ?? '0');
 
-                $item_quantity = $this->item_quantity->get_item_quantity($item_id, $location['location_id']);
+                // Compare with the quantity the form was opened with, not the one
+                // in the database now, so sales made while the form was open are
+                // kept instead of being overwritten.
+                $shown_quantity = $this->request->getPost('original_quantity_' . $location_id);
+                $base_quantity  = $shown_quantity !== null && ! $new_item
+                    ? (float) parse_quantity($shown_quantity)
+                    : (float) $this->item_quantity->get_item_quantity($item_id, $location_id)->quantity;
+                $adjustment = round($updated_quantity - $base_quantity, 3);
 
-                if ($item_quantity->quantity !== $updated_quantity || $new_item) {
-                    $success = $success && $this->item_quantity->save_value($location_detail, $item_id, $location['location_id']);
+                if ($adjustment !== 0.0 || $new_item) {
+                    $success = $success && $this->item_quantity->change_quantity($item_id, $location_id, $adjustment);
 
                     $inv_data = [
                         'trans_date'      => date('Y-m-d H:i:s'),
                         'trans_items'     => $item_id,
                         'trans_user'      => $employee_id,
-                        'trans_location'  => $location['location_id'],
+                        'trans_location'  => $location_id,
                         'trans_comment'   => lang('Items.manually_editing_of_quantity'),
-                        'trans_inventory' => $updated_quantity - $item_quantity->quantity,
+                        'trans_inventory' => $adjustment,
                     ];
 
                     $success = $success && $this->inventory->insert($inv_data, false);
@@ -830,30 +834,33 @@ class Items extends Secure_Controller
      */
     public function postSaveInventory($item_id = NEW_ENTRY): ResponseInterface
     {
+        $item_id       = (int) $item_id;
         $employee_id   = $this->employee->get_logged_in_employee_info()->person_id;
         $cur_item_info = $this->item->get_info($item_id);
-        $location_id   = $this->request->getPost('stock_location');
-        $new_quantity  = $this->request->getPost('newquantity');
-        $inv_data      = [
+        $location_id   = (int) $this->request->getPost('stock_location', FILTER_SANITIZE_NUMBER_INT);
+        $adjustment    = parse_quantity((string) $this->request->getPost('newquantity'));
+
+        if (! $this->item->exists($item_id) || ! is_numeric($adjustment)
+            || ! $this->stock_location->is_allowed_location($location_id, 'items')) {
+            return $this->response->setJSON(['success' => false, 'message' => lang('Items.error_adding_updating') . " {$cur_item_info->name}", 'id' => NEW_ENTRY]);
+        }
+
+        $inv_data = [
             'trans_date'      => date('Y-m-d H:i:s'),
             'trans_items'     => $item_id,
             'trans_user'      => $employee_id,
             'trans_location'  => $location_id,
-            'trans_comment'   => $this->request->getPost('trans_comment'),
-            'trans_inventory' => parse_quantity($new_quantity),
+            'trans_comment'   => (string) $this->request->getPost('trans_comment'),
+            'trans_inventory' => $adjustment,
         ];
 
+        $db = db_connect();
+        $db->transStart();
         $this->inventory->insert($inv_data, false);
+        $this->item_quantity->change_quantity($item_id, $location_id, $adjustment);
+        $db->transComplete();
 
-        // Update stock quantity
-        $item_quantity      = $this->item_quantity->get_item_quantity($item_id, $location_id);
-        $item_quantity_data = [
-            'item_id'     => $item_id,
-            'location_id' => $location_id,
-            'quantity'    => $item_quantity->quantity + parse_quantity($this->request->getPost('newquantity')),
-        ];
-
-        if ($this->item_quantity->save_value($item_quantity_data, $item_id, $location_id)) {
+        if ($db->transStatus()) {
             $message = lang('Items.successful_updating') . " {$cur_item_info->name}";
 
             return $this->response->setJSON(['success' => true, 'message' => $message, 'id' => $item_id]);
@@ -1256,10 +1263,12 @@ class Items extends Secure_Controller
             ];
 
             if (! empty($row["location_{$location_name}"]) || $row["location_{$location_name}"] === '0') {
-                $item_quantity_data['quantity'] = $row["location_{$location_name}"];
-                $success &= $this->item_quantity->save_value($item_quantity_data, $item_data['item_id'], $location_id);
+                // The file holds the counted quantity; the stock ledger needs the difference.
+                $on_hand    = (float) $this->item_quantity->get_item_quantity($item_data['item_id'], $location_id)->quantity;
+                $adjustment = round((float) $row["location_{$location_name}"] - $on_hand, 3);
+                $success &= $this->item_quantity->change_quantity($item_data['item_id'], $location_id, $adjustment);
 
-                $csv_data['trans_inventory'] = $row["location_{$location_name}"];
+                $csv_data['trans_inventory'] = $adjustment;
                 $success &= (bool) $this->inventory->insert($csv_data, false);
             } elseif ($is_update) {
                 continue;

@@ -30,18 +30,10 @@ class Laybyplan extends Model
 
     public function generateLaybyNumber(): string
     {
-        $prefix   = 'LAYBY-' . date('Y');
-        $existing = $this->where('layby_number LIKE', $prefix . '-%')
-            ->orderBy('id', 'DESC')
-            ->limit(1)
-            ->get()
-            ->getRow();
+        $code   = Branch::localCode();
+        $prefix = 'LAYBY-' . ($code !== '' ? $code . '-' : '') . date('Y') . '-';
 
-        $seq = $existing
-            ? (int) ltrim(substr((string) $existing->layby_number, -3), '0') + 1
-            : 1;
-
-        return $prefix . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+        return $prefix . str_pad((string) (Printjob::highestNumber($this->db, $this->table, 'layby_number', $prefix) + 1), 3, '0', STR_PAD_LEFT);
     }
 
     public function getActive(): array
@@ -53,7 +45,7 @@ class Laybyplan extends Model
 
     public function getOverdue(): array
     {
-        return $this->where('status', 'active')
+        return $this->whereIn('status', ['active', 'overdue'])
             ->where('end_date <', date('Y-m-d'))
             ->orderBy('end_date', 'ASC')
             ->findAll();
@@ -77,7 +69,7 @@ class Laybyplan extends Model
 
     public function getSummary(): array
     {
-        $active  = $this->where('status', 'active')->findAll();
+        $active  = $this->whereIn('status', ['active', 'overdue'])->findAll();
         $total   = array_sum(array_column($active, 'total_with_interest'));
         $paid    = array_sum(array_column($active, 'deposit_amount'));
         $balance = array_sum(array_column($active, 'balance'));

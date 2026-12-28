@@ -141,7 +141,9 @@ class Stock_location extends Model
         $builder->where('deleted', 0);
         $builder->limit(1);
 
-        return $builder->get()->getRow()->location_id;    // TODO: this is puking. Trying to get property 'location_id' of non-object
+        // An employee without a grant on any location falls back to the main one
+        // instead of taking the whole screen down.
+        return (int) ($builder->get()->getRow()?->location_id ?? $this->get_main_location_id());
     }
 
     /**
@@ -170,7 +172,7 @@ class Stock_location extends Model
         $builder = $this->db->table('stock_locations');
         $builder->where('location_id', $location_id);
 
-        return $builder->get()->getRow()->location_name;
+        return $builder->get()->getRow()?->location_name ?? '';
     }
 
     /**
@@ -230,18 +232,44 @@ class Stock_location extends Model
         $original_location_name = $this->get_location_name($location_id);
 
         if ($original_location_name != $location_name) {
-            $builder = $this->db->table('permissions');
-            $builder->delete(['location_id' => $location_id]);
-
-            $this->_insert_new_permission('items', $location_id, $location_name);
-            $this->_insert_new_permission('sales', $location_id, $location_name);
-            $this->_insert_new_permission('receivings', $location_id, $location_name);
+            $this->renamePermissions($location_id, $location_name);
         }
 
         $builder = $this->db->table('stock_locations');
         $builder->where('location_id', $location_id);
 
         return $builder->update($location_data_to_save);
+    }
+
+    /**
+     * Permission ids contain the location name, so a rename has to carry the
+     * existing grants over. Only the employees and roles that could use the
+     * location before the rename can use it afterwards.
+     */
+    private function renamePermissions(int $location_id, string $location_name): void
+    {
+        $this->db->transStart();
+
+        foreach ($this->db->table('permissions')->where('location_id', $location_id)->get()->getResultArray() as $permission) {
+            $old_id = $permission['permission_id'];
+            $new_id = $permission['module_id'] . '_' . str_replace(' ', '_', $location_name);
+
+            if ($old_id === $new_id) {
+                continue;
+            }
+
+            $this->db->table('permissions')->insert(['permission_id' => $new_id] + $permission);
+
+            foreach (['grants', 'role_permissions'] as $table) {
+                if ($this->db->tableExists($table)) {
+                    $this->db->table($table)->where('permission_id', $old_id)->update(['permission_id' => $new_id]);
+                }
+            }
+
+            $this->db->table('permissions')->where('permission_id', $old_id)->delete();
+        }
+
+        $this->db->transComplete();
     }
 
     /**

@@ -56,4 +56,5 @@ return [
     "unable_to_add_item"           => "Ανεπιτυχής προσθήκη Είδους στην Παραλαβή.",
     "unsuccessfully_updated"       => "Ανεπιτυχής ενημέρωση Παραλαβής.",
     "update"                       => "Ενημέρωση",
+    'transfer_insufficient_stock' => '',
 ];

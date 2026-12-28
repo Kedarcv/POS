@@ -47,4 +47,5 @@ return [
     "transfer_amount_cash_minus" => "",
     "update"                     => "Mise à jour de l'encaissement",
     "warning"                    => "",
+    'closed_amount_bank' => '',
 ];

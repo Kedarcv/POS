@@ -588,6 +588,14 @@ class Sale_lib
     public function addPayment(string $paymentId, string $paymentAmount, ?string $referenceCode = null, int $cashAdjustment = CASH_ADJUSTMENT_FALSE): void
     {
         $payments = $this->getPayments();
+        $paymentType = $paymentId;
+
+        // Two payments with different reference codes stay two payments, so that
+        // neither code is lost.
+        if (isset($payments[$paymentId]) && !empty($referenceCode) && $payments[$paymentId]['reference_code'] !== $referenceCode) {
+            $paymentId .= ' ' . $referenceCode;
+        }
+
         if (isset($payments[$paymentId])) {
             // payment_method already exists, add to payment_amount
             $payments[$paymentId]['payment_amount'] = bcadd($payments[$paymentId]['payment_amount'], $paymentAmount);
@@ -595,7 +603,7 @@ class Sale_lib
             // Add to existing array
             $payment = [
                 $paymentId => [
-                    'payment_type'    => $paymentId,
+                    'payment_type'    => $paymentType,
                     'payment_amount'  => $paymentAmount,
                     'cash_refund'     => 0,
                     'cash_adjustment' => $cashAdjustment,
@@ -607,7 +615,7 @@ class Sale_lib
         }
 
         if ($this->session->get('cash_mode')) {
-            if ($this->session->get('cash_rounding') && $paymentId != lang('Sales.cash') && $paymentId != lang('Sales.cash_adjustment')) {
+            if ($this->session->get('cash_rounding') && $paymentType != lang('Sales.cash') && $paymentType != lang('Sales.cash_adjustment')) {
                 $this->session->set('cash_mode', CASH_MODE_FALSE);
             }
         }

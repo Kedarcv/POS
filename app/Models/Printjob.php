@@ -11,8 +11,11 @@ class Printjob extends Model
 {
     public const STATUSES = [
         'pending', 'designing', 'proof_sent', 'approved',
-        'printing', 'finishing', 'qc', 'ready', 'collected',
+        'printing', 'finishing', 'qc', 'ready', 'collected', 'cancelled',
     ];
+
+    /** Jobs nobody has to work on any more. */
+    public const CLOSED_STATUSES = ['collected', 'cancelled'];
     public const JOB_TYPES = [
         'banner', 'brochure', 'business_card', 'branded_merch',
         'large_format', 'sticker', 'poster', 'flyer', 'booklet', 'other',
@@ -46,26 +49,34 @@ class Printjob extends Model
         'whatsapp_images',
         'process_id', 'area_m2', 'coverage_pct', 'sheets', 'est_ink_ml', 'est_ink_cost', 'ink_posted',
         'substrate_m2', 'substrate_cost', 'overhead_cost', 'spoilage_cost', 'est_total_cost',
+        'sale_id', 'priority', 'sent_by', 'accepted_by', 'accepted_at', 'erp_dirty',
     ];
     protected $useTimestamps = true;
     protected $dateFormat    = 'datetime';
     protected $createdField  = 'created_at';
     protected $updatedField  = 'updated_at';
 
-    public function generateJobNumber(): string
+    /**
+     * PRINT-2026-001, or PRINT-BYO-2026-001 at a branch.
+     */
+    public function generateJobNumber(string $branchCode = ''): string
     {
-        $prefix   = 'PRINT-' . date('Y');
-        $existing = $this->where('job_number LIKE', $prefix . '-%')
-            ->orderBy('id', 'DESC')
-            ->limit(1)
-            ->get()
-            ->getRow();
+        $prefix = 'PRINT-' . ($branchCode !== '' ? $branchCode . '-' : '') . date('Y') . '-';
 
-        $seq = $existing
-            ? (int) ltrim(substr((string) $existing->job_number, -3), '0') + 1
-            : 1;
+        return $prefix . str_pad((string) (self::highestNumber($this->db, $this->table, 'job_number', $prefix) + 1), 3, '0', STR_PAD_LEFT);
+    }
 
-        return $prefix . '-' . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
+    /**
+     * The highest number already used after $prefix, however many digits it has.
+     */
+    public static function highestNumber(\CodeIgniter\Database\BaseConnection $db, string $table, string $column, string $prefix): int
+    {
+        $row = $db->query(
+            "SELECT MAX(CAST(SUBSTRING({$column}, ?) AS UNSIGNED)) AS highest FROM " . $db->prefixTable($table) . " WHERE {$column} REGEXP ?",
+            [strlen($prefix) + 1, '^' . preg_quote($prefix) . '[0-9]+$'],
+        )->getRow();
+
+        return (int) ($row->highest ?? 0);
     }
 
     public function getByStatus(string $status): array
@@ -93,7 +104,12 @@ class Printjob extends Model
 
     public function getKanbanData(): array
     {
-        $jobs   = $this->orderBy('created_at', 'ASC')->findAll();
+        // Finished jobs leave the board after two weeks; the history page keeps them.
+        $jobs = $this->groupStart()
+            ->whereNotIn('status', self::CLOSED_STATUSES)
+            ->orWhere('updated_at >=', date('Y-m-d H:i:s', strtotime('-14 days')))
+            ->groupEnd()
+            ->orderBy('created_at', 'ASC')->findAll();
         $kanban = array_fill_keys(self::STATUSES, []);
 
         foreach ($jobs as $job) {
@@ -103,9 +119,48 @@ class Printjob extends Model
         return $kanban;
     }
 
+    /**
+     * Jobs waiting for the print shop to accept them, urgent and soonest due first.
+     *
+     * @return list<object>
+     */
+    public function getIncoming(): array
+    {
+        return $this->db->table($this->table . ' AS j')
+            ->select("j.*, CONCAT(p.first_name, ' ', p.last_name) AS sent_by_name, CONCAT(c.first_name, ' ', c.last_name) AS customer_name")
+            ->join('people AS p', 'p.person_id = j.sent_by', 'left')
+            ->join('people AS c', 'c.person_id = j.customer_id', 'left')
+            ->where('j.accepted_at', null)
+            ->where('j.status', 'pending')
+            ->orderBy("j.priority = 'urgent'", 'DESC', false)
+            ->orderBy('j.deadline IS NULL', 'ASC', false)
+            ->orderBy('j.deadline', 'ASC')
+            ->orderBy('j.id', 'ASC')
+            ->get()->getResult();
+    }
+
+    /**
+     * What the till shows: open jobs, newest first.
+     *
+     * @return list<object>
+     */
+    public function getTillQueue(int $limit = 60): array
+    {
+        return $this->db->table($this->table . ' AS j')
+            ->select("j.id, j.job_number, j.job_type, j.quantity, j.status, j.priority, j.deadline, j.accepted_at, j.created_at, j.sale_id, j.total_cost,
+                CONCAT(a.first_name, ' ', a.last_name) AS accepted_by_name, CONCAT(c.first_name, ' ', c.last_name) AS customer_name")
+            ->join('people AS a', 'a.person_id = j.accepted_by', 'left')
+            ->join('people AS c', 'c.person_id = j.customer_id', 'left')
+            ->whereNotIn('j.status', self::CLOSED_STATUSES)
+            ->orderBy("j.status = 'ready'", 'DESC', false)
+            ->orderBy('j.id', 'DESC')
+            ->limit($limit)
+            ->get()->getResult();
+    }
+
     public function getActiveJobs(): array
     {
-        return $this->where('status !=', 'collected')
+        return $this->whereNotIn('status', self::CLOSED_STATUSES)
             ->orderBy('created_at', 'DESC')
             ->findAll();
     }
@@ -124,7 +179,7 @@ class Printjob extends Model
         $builder = $this->where('assigned_to', $employeeId);
 
         if ($activeOnly) {
-            $builder = $builder->where('status !=', 'collected');
+            $builder = $builder->whereNotIn('status', self::CLOSED_STATUSES);
         }
 
         return $builder
@@ -137,7 +192,7 @@ class Printjob extends Model
     public function getAssignedCount(int $employeeId): int
     {
         return $this->where('assigned_to', $employeeId)
-            ->where('status !=', 'collected')
+            ->whereNotIn('status', self::CLOSED_STATUSES)
             ->countAllResults();
     }
 
@@ -161,7 +216,8 @@ class Printjob extends Model
      * store in our `external_ref` column and match future syncs against.
      * `assigned_to` on the ERP side is one of ITS staff uuids, not one of
      * our local employee ids, so it's deliberately not carried over — a
-     * local operator claims the job from the POS side instead.
+     * local operator claims the job from the POS side instead. The same
+     * goes for `customer_id`.
      *
      * @return string 'imported' | 'updated' | 'skipped'
      */
@@ -185,7 +241,14 @@ class Printjob extends Model
         $status = in_array($remote['status'] ?? '', self::STATUSES, true) ? $remote['status'] : null;
 
         if ($existing) {
+            if ((int) $existing->erp_dirty === 1) {
+                return 'skipped'; // Our own newer change has not reached the ERP yet.
+            }
+
             $changes = [];
+            if ($externalRef !== '' && empty($existing->external_ref)) {
+                $changes['external_ref'] = $externalRef;
+            }
             if ($status !== null && $status !== $existing->status) {
                 $changes['status'] = $status;
             }
@@ -201,6 +264,9 @@ class Printjob extends Model
             }
 
             $this->update($existing->id, $changes);
+            if (isset($changes['status'])) {
+                model(Print_job_event::class)->record($existing, 'status', null, $existing->status, $changes['status'], 'From BeamLink ERP');
+            }
 
             return 'updated';
         }
@@ -223,7 +289,6 @@ class Printjob extends Model
             'unit_cost'    => (float) ($remote['unit_cost'] ?? 0),
             'total_cost'   => (float) ($remote['total_cost'] ?? 0),
             'notes'        => $remote['notes'] ?? '',
-            'customer_id'  => $remote['customer_id'] ?? null,
             'client_phone' => $remote['client_phone'] ?? null,
             'status'       => $status ?? 'pending',
             'source'       => $remote['source'] ?? 'beamlink-erp',

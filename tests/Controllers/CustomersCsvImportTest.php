@@ -5,14 +5,16 @@ namespace Tests\Controllers;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
-use CodeIgniter\Config\Services;
 use App\Models\Customer;
 use App\Models\Employee;
+
+require_once __DIR__ . '/SignsInTrait.php';
 
 class CustomersCsvImportTest extends CIUnitTestCase
 {
     use DatabaseTestTrait;
     use FeatureTestTrait;
+    use SignsInTrait;
 
     protected $migrate = true;
     protected $migrateOnce = true;
@@ -25,6 +27,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->beginIsolation();
 
         $this->customer = model(Customer::class);
         $this->employee = model(Employee::class);
@@ -34,14 +37,19 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
     protected function tearDown(): void
     {
+        $this->endIsolation();
         parent::tearDown();
     }
 
     protected function loginAsEmployee(): void
     {
-        $session = Services::session();
-        $session->set('person_id', 1);
-        $session->set('menu_group', 'office');
+        $this->signIn(1);
+    }
+
+    private function findImported(string $column, string $value): ?object
+    {
+        return db_connect()->table('customers')->join('people', 'people.person_id = customers.person_id')
+            ->where($column, $value)->orderBy('customers.person_id', 'DESC')->get()->getRow();
     }
 
     protected function createCsvFile(array $rows): string
@@ -79,9 +87,9 @@ class CustomersCsvImportTest extends CIUnitTestCase
         $result = $this->post('/customers/importCsvFile');
 
         $result->assertOK();
-        $result->assertJSONExact(['success' => true, 'message' => 'Customers imported successfully']);
+        $result->assertJSONExact(['success' => true, 'message' => lang('Customers.csv_import_success')]);
 
-        $importedCustomer = $this->customer->where('email', 'john.doe@example.com')->first();
+        $importedCustomer = $this->findImported('email', 'john.doe@example.com');
         $this->assertNotNull($importedCustomer);
 
         unlink($tempFile);
@@ -115,7 +123,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
         $this->assertStringContainsString('Row 1', $resultBody['message'], 'Error message should reference failing row');
         $this->assertStringContainsString('Invalid email format', $resultBody['message'], 'Error message should mention email validation');
 
-        $importedCustomer = $this->customer->where('email', 'not-an-email')->first();
+        $importedCustomer = $this->findImported('email', 'not-an-email');
         $this->assertNull($importedCustomer, 'Customer with invalid email should not be imported');
 
         unlink($tempFile);
@@ -146,7 +154,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
         $result->assertOK();
 
-        $importedCustomer = $this->customer->where('email LIKE', '%example.com')->first();
+        $importedCustomer = $this->findImported('email LIKE', '%example.com');
         
         $this->assertNotNull($importedCustomer, 'Customer should be imported after sanitization');
         $this->assertStringNotContainsString('<script>', $importedCustomer->email, 'Script tags should be removed');
@@ -180,13 +188,13 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
         $result->assertOK();
 
-        $validCustomer1 = $this->customer->where('email', 'valid@example.com')->first();
+        $validCustomer1 = $this->findImported('email', 'valid@example.com');
         $this->assertNotNull($validCustomer1, 'Valid customer should be imported');
 
-        $validCustomer2 = $this->customer->where('email', 'another@example.com')->first();
+        $validCustomer2 = $this->findImported('email', 'another@example.com');
         $this->assertNotNull($validCustomer2, 'Another valid customer should be imported');
 
-        $invalidCustomer = $this->customer->where('email', 'invalid-email')->first();
+        $invalidCustomer = $this->findImported('email', 'invalid-email');
         $this->assertNull($invalidCustomer, 'Invalid email customer should not be imported');
 
         unlink($tempFile);
@@ -216,7 +224,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
 
         $result->assertOK();
 
-        $importedCustomer = $this->customer->where('email LIKE', '%example.com')->first();
+        $importedCustomer = $this->findImported('email LIKE', '%example.com');
         
         $this->assertNotNull($importedCustomer, 'Sanitized email should be imported');
         $this->assertStringNotContainsString('"', $importedCustomer->email, 'Quote characters should be sanitized');
@@ -259,7 +267,7 @@ class CustomersCsvImportTest extends CIUnitTestCase
             ->first();
         
         $this->assertNotNull($importedCustomer, 'Customer with empty email should be imported');
-        $this->assertEquals('', $importedCustomer->email, 'Email should be empty string');
+        $this->assertEquals('', ((object) $importedCustomer)->email, 'Email should be empty string');
 
         unlink($tempFile);
     }

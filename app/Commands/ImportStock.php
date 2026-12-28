@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Commands;
 
+use App\Models\Item_quantity;
+use App\Models\Stock_location;
 use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 use Config\Database;
@@ -26,7 +28,7 @@ class ImportStock extends BaseCommand
         '--dry'  => 'Dry run — parse and show data without inserting',
     ];
 
-    public function run(array $params): void
+    public function run(array $params): int
     {
         $filePath = $params['file'] ?? WRITEPATH . '../stock-data/STOCK.XLS';
         // A value-less flag like --dry is passed through with a null value,
@@ -36,7 +38,7 @@ class ImportStock extends BaseCommand
         if (! file_exists($filePath)) {
             CLI::error("File not found: {$filePath}");
 
-            return;
+            return EXIT_ERROR;
         }
 
         CLI::write("Reading: {$filePath}", 'cyan');
@@ -52,16 +54,17 @@ class ImportStock extends BaseCommand
         } catch (Exception $e) {
             CLI::error('Failed to read file: ' . $e->getMessage());
 
-            return;
+            return EXIT_ERROR;
         }
 
         $db = Database::connect();
 
         // Ensure default stock location exists
-        $loc = $db->table('stock_locations')->getWhere(['location_id' => 1])->getRow();
-        if (! $loc) {
+        if ($db->table('stock_locations')->where('deleted', 0)->countAllResults() === 0) {
             $db->table('stock_locations')->insert(['location_name' => 'Main', 'deleted' => 0]);
         }
+        $locationId   = model(Stock_location::class)->get_main_location_id();
+        $itemQuantity = model(Item_quantity::class);
 
         $currentCategory = 'Uncategorized';
         $imported        = 0;
@@ -139,8 +142,11 @@ class ImportStock extends BaseCommand
             }
             CLI::write('... and ' . (count($itemsData) - 10) . ' more', 'yellow');
 
-            return;
+            return EXIT_SUCCESS;
         }
+
+        // All or nothing: a failed row must not leave half a stock sheet behind.
+        $db->transException(true)->transStart();
 
         // Get next item_id
         $maxItem = $db->query('SELECT MAX(item_id) as mid FROM ospos_items')->getRow();
@@ -155,24 +161,28 @@ class ImportStock extends BaseCommand
         $now            = date('Y-m-d H:i:s');
 
         foreach ($itemsData as $item) {
-            $existing = $itemsTable->where('item_number', $item['sku'])->where('deleted', 0)->get()->getRowArray();
+            // Rows without a part number are matched on their name; matching them
+            // on an empty part number would make them all overwrite one item.
+            $match    = $item['sku'] !== '' ? ['item_number' => $item['sku']] : ['name' => $item['name']];
+            $existing = $itemsTable->where($match)->where('deleted', 0)->get()->getRowArray();
             if ($existing !== null) {
                 $itemsTable->where('item_id', $existing['item_id'])->update([
                     'name'       => $item['name'],
                     'category'   => $item['category'],
                     'cost_price' => $item['cost_price'],
                     'unit_price' => $item['selling_price'],
+                    'stock_type' => HAS_STOCK,
                 ]);
-                $qtyTable->where(['item_id' => $existing['item_id'], 'location_id' => 1])->update([
-                    'quantity' => $item['quantity'],
-                ]);
+                $onHand     = (float) ($qtyTable->where(['item_id' => $existing['item_id'], 'location_id' => $locationId])->get()->getRow()->quantity ?? 0);
+                $adjustment = $item['quantity'] - $onHand;
+                $itemQuantity->change_quantity((int) $existing['item_id'], $locationId, $adjustment);
                 $inventoryTable->insert([
                     'trans_items'     => $existing['item_id'],
                     'trans_user'      => 1,
                     'trans_date'      => $now,
                     'trans_comment'   => 'Stock import update',
-                    'trans_location'  => 1,
-                    'trans_inventory' => $item['quantity'],
+                    'trans_location'  => $locationId,
+                    'trans_inventory' => $adjustment,
                 ]);
                 $updated++;
                 continue;
@@ -184,7 +194,7 @@ class ImportStock extends BaseCommand
                 'description'           => '',
                 'category'              => $item['category'],
                 'supplier_id'           => null,
-                'item_number'           => $item['sku'],
+                'item_number'           => $item['sku'] !== '' ? $item['sku'] : null,
                 'cost_price'            => $item['cost_price'],
                 'unit_price'            => $item['selling_price'],
                 'reorder_level'         => 5,
@@ -193,7 +203,7 @@ class ImportStock extends BaseCommand
                 'allow_alt_description' => 0,
                 'is_serialized'         => 0,
                 'deleted'               => 0,
-                'stock_type'            => 1,
+                'stock_type'            => HAS_STOCK,
                 'item_type'             => 0,
                 'tax_category_id'       => null,
                 'qty_per_pack'          => 1,
@@ -204,7 +214,7 @@ class ImportStock extends BaseCommand
 
             $qtyBatch[] = [
                 'item_id'     => $nextId,
-                'location_id' => 1,
+                'location_id' => $locationId,
                 'quantity'    => $item['quantity'],
             ];
 
@@ -218,7 +228,7 @@ class ImportStock extends BaseCommand
                 'trans_user'      => 1,
                 'trans_date'      => $now,
                 'trans_comment'   => 'Initial stock import',
-                'trans_location'  => 1,
+                'trans_location'  => $locationId,
                 'trans_inventory' => $item['quantity'],
             ];
 
@@ -242,11 +252,15 @@ class ImportStock extends BaseCommand
             $inventoryTable->insertBatch($invBatch);
         }
 
+        $db->transComplete();
+
         CLI::write("\n=== IMPORT COMPLETE ===", 'green');
         CLI::write("Items imported: {$imported}", 'green');
         CLI::write("Items updated:  {$updated}", 'green');
         CLI::write("Items skipped:  {$skipped}", 'yellow');
         CLI::write('Categories:     ' . count($categories), 'green');
+
+        return EXIT_SUCCESS;
     }
 
     /**

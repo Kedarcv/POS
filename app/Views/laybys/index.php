@@ -22,16 +22,16 @@ $status_colors = [
 
 <div class="row" style="margin-bottom: 10px;">
     <div class="col-xs-12">
-        <a href="<?= base_url('dashboard') ?>" class="btn btn-default btn-sm"><i class="bi bi-arrow-left"></i> Back to Dashboard</a>
+        <a href="<?= base_url('dashboard') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-arrow-left"></i> Back to Dashboard</a>
     </div>
 </div>
 
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
-            <h3 style="margin: 0;"><i class="bi bi-calendar-check"></i> <?= esc($title) ?></h3>
+            <h3 style="margin: 0;"><i class="glyphicon glyphicon-calendar"></i> <?= esc($title) ?></h3>
             <a href="<?= base_url('laybys/new') ?>" class="btn btn-success btn-sm">
-                <i class="bi bi-plus-lg"></i> <?= lang('Laybys.new_layby') ?>
+                <i class="glyphicon glyphicon-plus"></i> <?= lang('Laybys.new_layby') ?>
             </a>
         </div>
     </div>
@@ -82,7 +82,7 @@ $status_colors = [
 <div class="row" style="margin-bottom: 15px;">
     <div class="col-xs-12">
         <div class="alert alert-danger">
-            <strong><i class="bi bi-exclamation-triangle"></i> <?= count($overdue) ?> Overdue Installment(s)</strong> — payments past due
+            <strong><i class="glyphicon glyphicon-warning-sign"></i> <?= count($overdue) ?> Overdue Installment(s)</strong> — payments past due
         </div>
     </div>
 </div>
@@ -118,8 +118,8 @@ $status_colors = [
                     <td><?= $l->end_date ? date('d M Y', strtotime($l->end_date)) : '-' ?></td>
                     <td><span class="label label-<?= $status_colors[$l->status] ?? 'default' ?>"><?= lang('Laybys.' . $l->status) ?></span></td>
                     <td>
-                        <a href="<?= base_url('laybys/view/' . $l->id) ?>" class="btn btn-xs btn-info"><i class="bi bi-eye"></i></a>
-                        <a href="<?= base_url('laybys/edit/' . $l->id) ?>" class="btn btn-xs btn-default"><i class="bi bi-pencil"></i></a>
+                        <a href="<?= base_url('laybys/view/' . $l->id) ?>" class="btn btn-xs btn-info"><i class="glyphicon glyphicon-eye-open"></i></a>
+                        <a href="<?= base_url('laybys/edit/' . $l->id) ?>" class="btn btn-xs btn-default"><i class="glyphicon glyphicon-pencil"></i></a>
                     </td>
                 </tr>
                 <?php endforeach; ?>

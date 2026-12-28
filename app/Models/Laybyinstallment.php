@@ -32,7 +32,7 @@ class Laybyinstallment extends Model
 
     public function getUpcoming(int $days = 30): array
     {
-        return $this->where('status', 'pending')
+        return $this->open()
             ->where('due_date <=', date('Y-m-d', strtotime("+{$days} days")))
             ->where('due_date >=', date('Y-m-d'))
             ->orderBy('due_date', 'ASC')
@@ -41,10 +41,19 @@ class Laybyinstallment extends Model
 
     public function getOverdue(): array
     {
-        return $this->where('status', 'pending')
+        return $this->open()
             ->where('due_date <', date('Y-m-d'))
             ->orderBy('due_date', 'ASC')
             ->findAll();
+    }
+
+    /**
+     * Instalments that still expect money, on laybys that were not cancelled.
+     */
+    private function open(): static
+    {
+        return $this->whereIn('status', ['pending', 'partial'])
+            ->whereNotIn('layby_id', static fn ($builder) => $builder->select('id')->from('layby_plans')->where('status', 'cancelled'));
     }
 
     public function recordPayment(int $installmentId, float $amount, string $method, ?string $reference = null): bool
@@ -54,7 +63,7 @@ class Laybyinstallment extends Model
             return false;
         }
 
-        $newPaid = $installment->amount_paid + $amount;
+        $newPaid = round($installment->amount_paid + $amount, 2);
         $status  = $newPaid >= $installment->amount_due ? 'paid' : 'partial';
 
         return $this->update($installmentId, [

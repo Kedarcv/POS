@@ -422,18 +422,9 @@ echo form_dropdown(
 
                 <ul id="permission_list">
                     <?php foreach ($all_modules as $module) { ?>
-                        <li>
+                        <li<?= $module->module_id !== 'home' && \App\Libraries\Shop_features::isHidden($module->module_id) ? ' style="display:none"' : '' ?>>
                             <?= form_checkbox("grant_{$module->module_id}", $module->module_id, $module->grant === true, 'class="module"') ?>
-                            <?= form_dropdown(
-                                "menu_group_{$module->module_id}",
-                                [
-                                    'home'   => lang('Module.home'),
-                                    'office' => lang('Module.office'),
-                                    'both'   => lang('Module.both'),
-                                ],
-                                $module->menu_group,
-                                'class="module"',
-                            ) ?>
+                            <?= form_hidden("menu_group_{$module->module_id}", $module->menu_group === '--' ? 'home' : $module->menu_group) ?>
 
                             <span class="medium"><?= lang("Module.{$module->module_id}") ?>:</span>
                             <span class="small"><?= lang("Module.{$module->module_id}_desc") ?></span>

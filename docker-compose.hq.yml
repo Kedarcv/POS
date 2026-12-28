@@ -1,0 +1,76 @@
+# Head office server for shops with branches: the POS, its database, the
+# background worker, and HTTPS. See INSTALL.md, "Branches and head office".
+#
+#   docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build
+#
+# hq.env holds HQ_DOMAIN, DB_PASSWORD, DB_ROOT_PASSWORD and ENCRYPTION_KEY.
+# Keep it out of version control.
+
+name: beamlink-hq
+
+x-pos: &pos
+    image: beamlink-pos-hq
+    restart: always
+    depends_on:
+        db:
+            condition: service_healthy
+    volumes:
+        - uploads:/app/public/uploads
+        - writable:/app/writable
+    environment: &pos-env
+        CI_ENVIRONMENT: production
+        ALLOWED_HOSTNAMES: ${HQ_DOMAIN:?set HQ_DOMAIN in hq.env}
+        FORCE_HTTPS: "true"
+        PHP_TIMEZONE: ${TIMEZONE:-Africa/Harare}
+        MYSQL_HOST_NAME: db
+        MYSQL_DB_NAME: ospos
+        MYSQL_USERNAME: admin
+        MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in hq.env}
+        encryption_key: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in hq.env}
+
+services:
+    db:
+        image: mariadb:10.11
+        restart: always
+        volumes:
+            - database:/var/lib/mysql
+        environment:
+            MARIADB_DATABASE: ospos
+            MARIADB_USER: admin
+            MARIADB_PASSWORD: ${DB_PASSWORD}
+            MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in hq.env}
+        healthcheck:
+            test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+
+    pos:
+        <<: *pos
+        build:
+            context: .
+            target: ospos
+
+    # Migrates first, then keeps the combined reports up to date. It stops
+    # itself every hour and Docker starts it again.
+    worker:
+        <<: *pos
+        user: www-data
+        command: sh -c "php spark migrate --all && exec php spark sync:worker"
+
+    https:
+        image: caddy:2-alpine
+        restart: always
+        depends_on: [pos]
+        command: caddy reverse-proxy --from ${HQ_DOMAIN} --to pos:80
+        ports:
+            - "80:80"
+            - "443:443"
+        volumes:
+            - certificates:/data
+
+volumes:
+    database:
+    uploads:
+    writable:
+    certificates:

@@ -22,9 +22,8 @@ class Summary_discounts_test extends CIUnitTestCase
         foreach ($malicious_symbols as $symbol) {
             $escaped = $this->escapeCurrencySymbol($symbol);
             
-            $this->assertStringNotContainsString('SLEEP', $escaped, "SQL injection attempt should be escaped: $symbol");
-            $this->assertStringNotContainsString('DROP', $escaped, "SQL injection attempt should be escaped: $symbol");
-            $this->assertStringNotContainsString(';', $escaped, "Query termination should be escaped: $symbol");
+            // The whole symbol has to stay inside one quoted SQL string.
+            $this->assertMatchesRegularExpression("/^'(?:[^'\\\\]|\\\\.)*'$/", $escaped, "Quotes should be escaped: {$symbol}");
         }
     }
 
