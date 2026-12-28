@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Libraries\Sync;
 
+use App\Libraries\Webhooks;
+use App\Models\Branch;
 use CodeIgniter\Database\BaseConnection;
 use InvalidArgumentException;
 
@@ -15,8 +17,12 @@ class Mirror
     private const DOCUMENTS = ['receiving', 'expense', 'print_job', 'layby', 'cashup', 'movement', 'customer'];
     private const STOCK     = ['item_number' => 255, 'item_name' => 255, 'category' => 255, 'location_name' => 255, 'quantity' => 0, 'reorder_level' => 0, 'cost_price' => 0, 'unit_price' => 0];
 
+    private Webhooks $webhooks;
+    private array $branches = [];
+
     public function __construct(private readonly BaseConnection $db)
     {
+        $this->webhooks = new Webhooks($db);
     }
 
     public function apply(int $branchId, string $entity, int $id, int $subId, ?array $data): void
@@ -32,7 +38,9 @@ class Mirror
 
     private function sale(int $branchId, int $id, ?array $data): void
     {
-        $key = ['branch_id' => $branchId, 'sale_id' => $id];
+        $key    = ['branch_id' => $branchId, 'sale_id' => $id];
+        $before = $this->db->table('branch_sales')->select('sale_time, hash')->where($key)->get()->getRow();
+        $hash   = md5((string) json_encode($data));
 
         $this->db->transException(true)->transStart();
         $this->db->table('branch_sale_items')->where($key)->delete();
@@ -41,6 +49,7 @@ class Mirror
 
         if ($data !== null) {
             $this->db->table('branch_sales')->insert($key + [
+                'hash'        => $hash,
                 'sale_time'   => $this->time($data['sale_time'] ?? null) ?? date('Y-m-d H:i:s'),
                 'sale_status' => (int) ($data['sale_status'] ?? 0), 'sale_type' => (int) ($data['sale_type'] ?? 0),
                 'comment'     => mb_substr((string) ($data['comment'] ?? ''), 0, 2000),
@@ -57,6 +66,13 @@ class Mirror
                 ] + $this->pick($payment, ['payment_type' => 40, 'amount' => 0, 'reference_code' => 40]));
             }
         }
+        if ($data === null) {
+            if ($before !== null) {
+                $this->webhooks->emit('sale', 'deleted', $branchId, ['sale_id' => $id]);
+            }
+        } elseif ($before === null ? $this->isNews($branchId, $data['sale_time'] ?? null) : $before->hash !== null && $before->hash !== $hash) {
+            $this->webhooks->emit('sale', $before === null ? 'created' : 'updated', $branchId, ['sale_id' => $id] + $data);
+        }
         $this->db->transComplete();
     }
 
@@ -68,7 +84,13 @@ class Mirror
 
             return;
         }
-        $this->db->table('branch_stock')->replace($key + $this->pick($data, self::STOCK) + ['deleted' => (int) ! empty($data['deleted']), 'updated_at' => date('Y-m-d H:i:s')]);
+        $before = $this->db->table('branch_stock')->select('quantity, unit_price')->where($key)->get()->getRow();
+        $row    = $this->pick($data, self::STOCK);
+        $this->db->table('branch_stock')->replace($key + $row + ['deleted' => (int) ! empty($data['deleted']), 'updated_at' => date('Y-m-d H:i:s')]);
+        // Computers sharing a shelf all report the same change; the main one speaks for the shop.
+        if ($before !== null && ((float) $before->quantity !== (float) $row['quantity'] || (float) $before->unit_price !== (float) $row['unit_price']) && (string) $this->branch($branchId)?->shop_code === '') {
+            $this->webhooks->emit('stock', 'updated', $branchId, ['item_id' => $itemId, 'was' => (float) $before->quantity] + $row);
+        }
     }
 
     private function item(int $branchId, int $itemId, ?array $data): void
@@ -89,10 +111,38 @@ class Mirror
 
             return;
         }
+        $move = is_array($data['move'] ?? null) ? $data['move'] : null;
+        $json = json_encode($data['data'] ?? [], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        $this->db->transException(true)->transStart();
+        $before = $this->db->table('branch_documents')->select('data')->where($key)->get()->getRow();
         $this->db->table('branch_documents')->replace($key + $this->pick($data, ['title' => 255, 'status' => 50, 'amount' => 0]) + [
-            'doc_time' => $this->time($data['doc_time'] ?? null), 'deleted' => (int) ! empty($data['deleted']),
-            'data'     => json_encode($data['data'] ?? [], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            'doc_time' => $this->time($data['doc_time'] ?? null), 'deleted' => (int) ! empty($data['deleted']), 'data' => $json,
         ]);
+        $branch = $this->branch($branchId);
+        if ($move !== null && $entity === 'movement' && $branch !== null) {
+            (new Relay($this->db))->stockMoved($branch, $id, $move);
+        }
+        if ($before === null ? $this->isNews($branchId, $data['doc_time'] ?? null) : $before->data !== $json) {
+            $this->webhooks->emit($entity, $before === null ? 'created' : 'updated', $branchId, ['record_id' => $id, 'status' => $data['status'] ?? '', 'amount' => $data['amount'] ?? 0] + (array) ($data['data'] ?? []));
+        }
+        $this->db->transComplete();
+    }
+
+    /**
+     * A shop that connects sends its whole past first; that is not news to anyone.
+     */
+    private function isNews(int $branchId, mixed $time): bool
+    {
+        $joined = $this->branch($branchId)?->joined_at;
+        $time   = $this->time($time);
+
+        return $joined !== null && $time !== null && $time >= $joined;
+    }
+
+    private function branch(int $id): ?object
+    {
+        return $this->branches[$id] ??= model(Branch::class)->find($id);
     }
 
     /**

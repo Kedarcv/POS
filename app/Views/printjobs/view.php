@@ -8,6 +8,8 @@
  * @var object|null $customer
  * @var array $material_usage
  * @var array $materials
+ * @var object|null $link      set when another computer works on this job too
+ * @var string      $link_name
  */
 
 $status_config = [
@@ -44,7 +46,13 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
 </div>
 
 <?= view('partial/flash') ?>
-<?php if ($job->status === 'pending' && $job->accepted_at === null): ?>
+<?php $made_elsewhere = $link !== null && (int) $link->is_origin === 1; ?>
+<?php if ($made_elsewhere): ?>
+    <div class="alert alert-info"><?= (int) $link->acked_rev === 0 ? '<strong>Not delivered yet.</strong> It is sent to ' . esc($link_name) . ' as soon as both computers are connected.' : 'Made at ' . esc($link_name) . ($link->accepted_by_name !== '' ? ', by ' . esc($link->accepted_by_name) : '') . '. Progress is updated there and shows here by itself.' ?></div>
+<?php elseif ($link !== null): ?>
+    <div class="alert alert-info">From <?= esc($link_name) ?><?= $link->sent_by_name !== '' ? ', sent by ' . esc($link->sent_by_name) : '' ?><?= $link->customer_name !== '' ? ', for ' . esc($link->customer_name) : '' ?>. They see every change you make here.</div>
+<?php endif; ?>
+<?php if ($job->status === 'pending' && $job->accepted_at === null && ! $made_elsewhere): ?>
     <div class="alert alert-warning" style="display:flex;justify-content:space-between;align-items:center;">
         <span>Nobody has accepted this job yet<?= $sender ? '. Sent by ' . esc($sender->first_name . ' ' . $sender->last_name) : '' ?>.</span>
         <button type="button" class="btn btn-success accept-job" data-id="<?= (int) $job->id ?>" data-difficulty="<?= (int) $job->difficulty ?>"><span class="glyphicon glyphicon-ok"></span> Accept job</button>
@@ -64,7 +72,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 <button type="button"
                     class="btn btn-xs move-job <?= $is_current ? 'active' : '' ?>"
                     data-id="<?= (int) $job->id ?>" data-from="<?= $job->status ?>" data-next="<?= $st ?>" data-ask="Move to <?= $status_config[$st]['label'] ?>"
-                    <?= $is_terminal || $is_current ? 'disabled' : '' ?>
+                    <?= $is_terminal || $is_current || ($made_elsewhere && $st !== 'collected') ? 'disabled' : '' ?>
                     style="background:<?= $bg ?>; color:<?= $fg ?>; border:1px solid #ccc; flex:1; min-width:80px; font-size:0.75em;">
                     <?= $status_config[$st]['label'] ?>
                 </button>
@@ -84,11 +92,15 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         <div class="panel panel-default">
             <div class="panel-heading">
                 <strong>Specifications</strong>
+                <?php if (! $is_print_operator): ?>
                 <div class="pull-right">
                     <a href="<?= base_url('printjobs/edit/' . $job->id) ?>" class="btn btn-xs btn-default">
                         <i class="glyphicon glyphicon-pencil"></i> <?= lang('Common.edit') ?>
                     </a>
                 </div>
+                <?php elseif ($may_change): ?>
+                <a href="<?= base_url('printjobs/mine/' . $job->id) ?>" class="btn btn-xs btn-default pull-right"><i class="glyphicon glyphicon-pencil"></i> <?= lang('Common.edit') ?></a>
+                <?php endif; ?>
                 <div class="clearfix"></div>
             </div>
             <div class="panel-body">
@@ -131,7 +143,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         </div>
 
         <!-- Process & Ink Estimate -->
-        <?php if (! empty($process)): ?>
+        <?php if (! empty($process) && ! $is_print_operator): ?>
         <div class="panel panel-info">
             <div class="panel-heading"><strong><i class="glyphicon glyphicon-tint"></i> <?= esc($process->name) ?> — ink &amp; price estimate</strong>
                 <?php if (! empty($job->ink_posted)): ?>
@@ -214,53 +226,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         </div>
         <?php endif; ?>
 
-        <!-- Attachments — artwork/reference files (a design forwarded from
-             WhatsApp, a customer's own PDF, ...) the team needs on hand to
-             actually run the job. Images/PDFs are served straight from
-             public/uploads for inline viewing; Download forces the file's
-             original name instead of the randomized on-disk one. -->
-        <div class="panel panel-default">
-            <div class="panel-heading"><strong>Attachments</strong></div>
-            <div class="panel-body">
-                <?php if (empty($attachments)): ?>
-                    <p class="text-muted" style="margin-bottom:10px;">No files attached to this job yet.</p>
-                <?php else: ?>
-                    <div class="row" style="margin-bottom:10px;">
-                        <?php foreach ($attachments as $file): ?>
-                            <?php $isImage = in_array(strtolower($file->file_type), ['png', 'jpg', 'jpeg', 'gif', 'webp'], true); ?>
-                            <div class="col-xs-6 col-sm-4 col-md-3" style="margin-bottom:12px;">
-                                <div class="thumbnail" style="margin-bottom:4px;">
-                                    <?php if ($isImage): ?>
-                                        <a href="<?= base_url($file->file_path) ?>" target="_blank">
-                                            <img src="<?= base_url($file->file_path) ?>" alt="<?= esc($file->file_name) ?>" style="height:110px; width:100%; object-fit:cover;">
-                                        </a>
-                                    <?php else: ?>
-                                        <a href="<?= base_url($file->file_path) ?>" target="_blank" class="text-center" style="display:block; height:110px; line-height:110px;">
-                                            <i class="glyphicon glyphicon-file" style="font-size:2.5em;"></i>
-                                        </a>
-                                    <?php endif; ?>
-                                </div>
-                                <div style="font-size:0.85em; word-break:break-word;" title="<?= esc($file->file_name) ?>">
-                                    <?= esc(mb_strimwidth($file->file_name, 0, 28, '…')) ?>
-                                </div>
-                                <a href="<?= base_url('printjobs/download_file/' . $file->id) ?>" class="btn btn-xs btn-default" title="Download">
-                                    <i class="glyphicon glyphicon-download-alt"></i>
-                                </a>
-                                <?= form_open('printjobs/delete_file/' . $file->id, ['style' => 'display:inline;', 'onsubmit' => "return confirm('Remove this file?');"]) ?>
-                                    <button type="submit" class="btn btn-xs btn-danger" title="Remove"><i class="glyphicon glyphicon-trash"></i></button>
-                                <?= form_close() ?>
-                            </div>
-                        <?php endforeach; ?>
-                    </div>
-                <?php endif; ?>
-
-                <?= form_open_multipart('printjobs/upload_file/' . $job->id, ['class' => 'form-inline']) ?>
-                    <input type="file" name="attachment" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" required>
-                    <button type="submit" class="btn btn-sm btn-primary"><i class="glyphicon glyphicon-upload"></i> Attach File</button>
-                <?= form_close() ?>
-                <small class="text-muted">Images (PNG/JPG/GIF/WebP) or PDF, up to 10MB.</small>
-            </div>
-        </div>
+        <?= view('printjobs/files', ['job' => $job, 'attachments' => $attachments]) ?>
 
         <!-- Material Usage -->
         <div class="panel panel-default">
@@ -273,7 +239,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                             <th>Material</th>
                             <th>Quantity Used</th>
                             <th>Unit</th>
-                            <th class="text-right">Cost</th>
+                            <?php if (! $is_print_operator): ?><th class="text-right">Cost</th><?php endif; ?>
                             <th>Source</th>
                         </tr>
                     </thead>
@@ -283,7 +249,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                             <td><?= esc($mu->material_name) ?></td>
                             <td><?= number_format($mu->quantity_used, 2) ?></td>
                             <td><?= esc($mu->material_unit) ?></td>
-                            <td class="text-right"><?= isset($mu->total_cost) && $mu->total_cost !== null ? to_currency((float) $mu->total_cost) : '-' ?></td>
+                            <?php if (! $is_print_operator): ?><td class="text-right"><?= isset($mu->total_cost) && $mu->total_cost !== null ? to_currency((float) $mu->total_cost) : '-' ?></td><?php endif; ?>
                             <td>
                                 <?php if (! empty($mu->material_item_id)): ?>
                                     <span class="label label-info">Main stock</span>
@@ -311,7 +277,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                         <?php foreach ($materials as $m): ?>
                             <option value="<?= $m->id ?>">
                                 <?= esc($m->name) ?>
-                                (<?= rtrim(rtrim(number_format((float) $m->available, 2), '0'), '.') ?> <?= esc($m->unit) ?><?= $m->item_id ? ' in main stock' : '' ?><?= (float) $m->unit_cost > 0 ? ' · ' . to_currency((float) $m->unit_cost) . '/' . esc($m->unit) : '' ?>)
+                                (<?= rtrim(rtrim(number_format((float) $m->available, 2), '0'), '.') ?> <?= esc($m->unit) ?><?= $m->item_id ? ' in main stock' : '' ?><?= (float) $m->unit_cost > 0 && ! $is_print_operator ? ' · ' . to_currency((float) $m->unit_cost) . '/' . esc($m->unit) : '' ?>)
                             </option>
                         <?php endforeach; ?>
                     </select>
@@ -330,16 +296,19 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
     <div class="col-xs-12 col-md-4">
 
         <!-- Pricing -->
+        <?php if (! $is_print_operator): ?>
         <div class="panel panel-primary">
             <div class="panel-heading"><strong><?= lang('Printjobs.total') ?></strong></div>
             <div class="panel-body text-center" style="font-size:1.6em;">
-                <?= to_currency($job->total_cost) ?>
+                <?= (float) $job->total_cost > 0 ? to_currency($job->total_cost) : '<a class="text-danger" href="' . base_url('printjobs/edit/' . $job->id) . '">Add a price</a>' ?>
             </div>
             <table class="table table-condensed" style="margin-bottom:0;">
                 <tr><th>Unit Cost</th><td class="text-right"><?= to_currency($job->unit_cost) ?></td></tr>
                 <tr><th>Quantity</th><td class="text-right"><?= (int) $job->quantity ?></td></tr>
             </table>
         </div>
+
+        <?php endif; ?>
 
         <!-- Difficulty -->
         <div class="panel panel-default">
@@ -354,6 +323,10 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
         <div class="panel panel-default">
             <div class="panel-heading"><strong><?= lang('Printjobs.assigned_to') ?></strong></div>
             <div class="panel-body">
+                <?php if ($is_print_operator || $made_elsewhere): ?>
+                    <?php $worker = array_values(array_filter($employees, static fn ($e): bool => (int) $e->person_id === (int) $job->assigned_to)); ?>
+                    <?= $made_elsewhere ? esc($link->assigned_name ?: 'Nobody yet') : ($worker === [] ? 'Nobody yet' : esc($worker[0]->first_name . ' ' . $worker[0]->last_name)) ?>
+                <?php else: ?>
                 <?= form_open('printjobs/assign/' . $job->id, 'class="form-inline"') ?>
                     <select name="employee_id" class="form-control input-sm" style="width:70%;">
                         <option value="0">-- <?= lang('Common.none') ?> --</option>
@@ -365,6 +338,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                     </select>
                     <button type="submit" class="btn btn-sm btn-primary"><i class="glyphicon glyphicon-ok"></i></button>
                 <?= form_close() ?>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -406,7 +380,7 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
                 <tr><th>Needed by</th><td><strong><?= date('d M Y H:i', strtotime($job->deadline)) ?></strong></td></tr>
                 <?php endif; ?>
                 <?php if ($job->sale_id): ?>
-                <tr><th>Sale</th><td><a href="<?= base_url('sales/receipt/' . $job->sale_id) ?>">POS <?= (int) $job->sale_id ?></a></td></tr>
+                <tr><th>Sale</th><td><?= $is_print_operator ? 'POS ' . (int) $job->sale_id : '<a href="' . base_url('sales/receipt/' . $job->sale_id) . '">POS ' . (int) $job->sale_id . '</a>' ?></td></tr>
                 <?php endif; ?>
                 <?php if ($job->ticket_ref): ?>
                 <tr><th>Ticket Ref</th><td><?= esc($job->ticket_ref) ?></td></tr>
@@ -424,11 +398,13 @@ $is_terminal = in_array($job->status, ['collected', 'cancelled']);
             <?php if (! $is_terminal): ?>
                 <button type="button" class="btn btn-xs btn-default move-job" data-id="<?= (int) $job->id ?>" data-from="<?= $job->status ?>" data-next="cancelled" data-ask="Cancel this job: why?">Cancel job</button>
             <?php endif; ?>
+            <?php if (! $is_print_operator && $link === null): ?>
             <?= form_open('printjobs/delete/' . $job->id, 'style="display:inline;" onsubmit="return confirm(\'Delete this print job?\');"') ?>
                 <button type="submit" class="btn btn-xs btn-danger">
                     <i class="glyphicon glyphicon-trash"></i> <?= lang('Common.delete') ?>
                 </button>
             <?= form_close() ?>
+            <?php endif; ?>
         </div>
     </div>
 </div>

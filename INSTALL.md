@@ -116,40 +116,114 @@ Do **not** use below command on live deployments unless you want to tear everyth
 
 ## Branches and head office
 
-One install is **head office** and collects every shop's sales, stock, expenses, print jobs, laybys and cash-ups. Each shop runs its own install, sells without internet, and catches up when the line is back.
+One install is the **server** (head office). Every other computer, in the same shop or in another town, runs its own POS and keeps selling without internet. The server receives what each computer does, passes on what the others need, and tells other systems about it.
 
-### 1. Head office
+| What | Where it goes |
+|---|---|
+| Sales, stock, expenses, laybys, cash-ups | To the server, for combined reports |
+| Print jobs and their design files | From the till to the computer that prints; progress goes back |
+| Stock counts | Between computers that share one shelf |
+| Stock transfers | Between shops |
+| Items and prices | From the server to every computer |
+| Events | From the server to your ERP or website, as signed webhooks |
 
-Branches must be able to reach head office, so it runs on a server. The desktop app only listens on its own computer and cannot be head office.
+### 1. The server
 
-1. Point a domain name at the server and open ports 80 and 443.
-2. Get the code, then run `composer install --no-dev` and `npm install && npm run build`.
-3. Create `hq.env` next to `docker-compose.hq.yml`. Use your own long passwords, and `openssl rand -hex 32` for the encryption key. Never commit this file, and keep a copy somewhere safe.
+It needs a Linux server with 2 GB of memory and ports 80 and 443 open.
+
+With a fresh Ubuntu or Debian server that accepts your SSH key, one command from this folder installs or updates everything, and makes the passwords on the server itself:
+
+```bash
+tools/deploy-server.sh root@<server address> <domain>
+```
+
+The computers then use `https://<domain>`. Leave the domain out to use the bare IP address. Only the computers' connection and the webhooks are open to the internet; every page first asks for a gate password (user `beamlink`). The passwords are in `/opt/beamlink/hq.env` on the server; keep a copy of that file somewhere safe. To do it by hand instead:
+
+1. Get the code, then run `composer install --no-dev` and `npm install && npm run build`.
+2. Create `hq.env` next to `docker-compose.hq.yml`. Use your own long passwords, and `openssl rand -hex 32` for the encryption key. Never commit this file, and keep a copy somewhere safe.
 
     ```
     HQ_DOMAIN=pos.example.co.zw
+    HQ_NAME=Head office
+    ADMIN_PASSWORD=
     DB_PASSWORD=
     DB_ROOT_PASSWORD=
     ENCRYPTION_KEY=
+    GATE_HASH=''
     ```
 
-4. Start it: `docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build`
-5. Sign in, change the admin password, and open **Branches > Connection > Make this head office**.
+    `GATE_HASH` comes from `docker run --rm -it caddy:2-alpine caddy hash-password`, between single quotes. Without a domain, put the IP address in `HQ_DOMAIN` and add `HQ_CERTIFICATE=shortlived`.
 
-Not using Docker? Keep `php spark sync:worker` running with your service manager, or run `php spark sync:worker --once` every minute from cron.
+3. Start it: `docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build`
+4. Open the address and sign in as `admin` with your ADMIN_PASSWORD.
 
-### 2. Each branch
+The database is backed up every night into the `backups` volume. Copy those files to another place regularly: a backup on the same server does not survive losing the server. Point an uptime monitor at `https://<your address>/api/sync/health`; it answers 200 while the server and its worker are running.
 
-1. At head office: **Branches > Add branch**, then **Create key**. The key is shown once.
-2. At the branch: install the desktop app, then **Branches > Connection > This is a branch**. Enter the head office address and the key.
+#### Updating everything
 
-The desktop app runs the sync worker itself. **Branches > Connection** shows when it last synced and how much is waiting.
+One command updates the online system and offers the same version to every computer:
+
+```bash
+tools/release.sh root@<server address> <domain>
+```
+
+Commit your changes first. The computers fetch the changed files in the background, check that they were signed with your key, back up their database, and use the new version from their next start. **File > Restart to use the new update** does it at once, and a computer left on overnight restarts by itself after an hour without use. An update that does not start is dropped and the version before it runs again.
+
+The signing key is `~/.beamlink/update-signing.pem` on the computer that publishes. **Keep a copy somewhere safe and private.** Without it no computer accepts another update; with it, somebody else could send them one.
+
+A new installer is only needed when `electron/boot.cjs`, `electron/releases.cjs`, or the bundled PHP, MariaDB or Electron change.
+
+Not using Docker? Run `php spark server:setup` once with `ADMIN_PASSWORD` set, then keep `php spark sync:worker` running with your service manager.
+
+### 2. Each computer
+
+1. Install the desktop app. On its first start the computer makes its own key and shows it to the server.
+2. On the server, open **Branches**. The computer is listed under **New computers** with a four-character check code. The computer shows the same code under **Settings > Configuration > Server > See how it is going**.
+3. Choose its name, its stock and where its print jobs are made, then press **Approve**. It connects by itself within a few seconds.
+
+Installing several? Press **Start** under **New computers** first. For 1 or 8 hours, new computers join without being approved, as PC1, PC2 and so on. Rename them afterwards with **Edit**. Anyone who knows the address can join during that time, so close it when you are done. Computers that were connected before always need approval.
+
+A branch can also be added on the server first; choose it under **This is** when its computer asks.
+
+The desktop app asks the address in `SERVER_ADDRESS` in `electron/main.cjs`. The environment variable `BEAMLINK_SERVER` replaces it. An install without the desktop app starts asking when you enter the address under **Settings > Configuration > Server** and leave the key empty. A computer that you disconnect does not join again by itself.
+
+The endpoint is `POST /api/sync/register`, with the key in `X-Branch-Key`, the install in `X-Install-Id` and `{"name", "code", "app_version"}` as the body. It answers `waiting`, `joined` or `refused`, and nothing else can be read until the computer has joined.
+
+### Changing the server's address
+
+On each computer: **Settings > Configuration > Server**. Enter the new address, press **Test**, then **Save**, and leave the key empty.
+
+- **Same server, new address or restored backup:** it connects at once.
+- **A new, empty server:** the computer keeps using the old server and asks the new one to let it in. Approve it there; its code stays the same. Approve the main computer of each shop first, and set the same stock and printing choices. Every computer sends its history again, and nothing is counted twice. Transfers and settings that exist only on the old server do not move, so finish open stock transfers first.
+
+### 3. A till and a print shop on separate computers
+
+Add both on the server, for example *Till* and *Print shop*. Then edit *Till*:
+
+- **Print jobs are made at:** *Print shop*
+- **Stock:** leave *Has its own stock*, or choose *Same shop as ...* when both take from one shelf
+
+Exactly one computer in a shop is the main one. The others copy its stock once when they join, replacing the quantities they had, and after that every sale on one is counted on all. So first make sure the main computer's stock is right.
+
+The till shows *Saved, not delivered to the print shop yet* until the other computer has the job. The print shop accepts it and updates it; the till can hand it over or cancel it.
+
+### 4. Webhooks
+
+**Incoming.** Give EcoCash, WhatsApp, Fusertech and the ERP the server's address (`/webhook/ecocash`, `/webhook/whatsapp`, `/webhook/fusertech`, `/webhook/beamlink`), and put their keys in the server's settings. Print jobs that arrive there go to the computer chosen under **Print jobs are made at** for head office itself.
+
+**Outgoing.** Add addresses under **Branches > Webhooks** on the server. Each event is one POST:
+
+```json
+{"id": "…", "event": "sale.created", "created_at": "…", "branch": {"code": "BYO", "name": "Bulawayo"}, "data": {}}
+```
+
+`X-Beamlink-Signature` holds `t=<time>,v1=<signature>`. The signature is the HMAC-SHA256 of `<time>.<body>` with the webhook's secret. Check it, and refuse calls more than five minutes old. Answer with a 2xx status; anything else is tried again, in order, for up to 14 days. The same event can arrive twice, so remember the `id`.
 
 ### Good to know
 
 - Head office owns the item list and prices. Items are matched by barcode, or by name when there is no barcode. Quantities always belong to the shop.
 - Stock moves with **Branches > Stock transfers**. It leaves the sender's shelf at once and arrives when the other shop receives it.
-- One key works on one computer. To replace a branch computer, restore its backup on the new one. A fresh install under the same key is refused, because its sale numbers would start again and overwrite the old sales.
+- One key works on one computer. To replace a computer, restore its backup on the new one. A fresh install under the same key is refused, because its sale numbers would start again and overwrite the old sales.
 - Set the same time zone in every install, under **Settings > Configuration > Localization**. A new install starts on Harare time; one that has already recorded sales keeps the time zone it had.
 - Employees, customers and settings are not copied to other branches.
 
@@ -167,6 +241,10 @@ Every sale and return can get a ZIMRA fiscal receipt with a QR code. It is off u
 
 Ring up returns by scanning the original receipt, because ZIMRA needs to know which sale is being credited. A sale with a fiscal receipt cannot be deleted. For testing without ZIMRA, `ZIMRA_TEST_URL` and `ZIMRA_TEST_CA` point the **test** system at the `zimra-fdms` simulator.
 
+## Print operators
+
+Give the employee **Print jobs**, and **Print machines** if wanted, but not Sales, Reports, Employees or Configuration. They then see only the print shop: jobs, history, their own work, materials and machines, without prices or takings.
+
 ## Forgotten passwords
 
 **Forgot password?** on the login screen works in two ways: a code sent to the person's own email, or an administrator who signs on the same screen. The code needs an SMTP server under **Settings > Configuration > Email** and an email address on the employee.
@@ -182,7 +260,8 @@ It asks for an email address, which also becomes the username, and a new passwor
 1. On the day you switch, stop selling on the old till and export its tables, so the quantities are right.
 2. In the POS, open **Settings > Data tools** as an administrator. Choose the export's `stock.csv` and `sgroup.csv`, then press **Check the files**. Nothing changes yet.
 3. Read the list of problems, check the VAT rate, type REPLACE STOCK and confirm. Items that are not in the file are taken off sale; sales, customers and reports stay. The stock from before is saved in `writable/backups`.
-4. Set up ZIMRA after that.
+4. For customers and laybys, choose `debtors.csv`, `invoice.csv` and `invtrans.csv` from the same export on the same page. Read the exceptions, choose the date the balances are due, and load them. Stock does not change: the old till already took layby goods off its quantities. Overpayments and the general cash customer are listed, not loaded.
+5. Set up ZIMRA after that.
 
 Never put the export in the repository.
 

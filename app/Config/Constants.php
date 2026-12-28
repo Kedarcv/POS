@@ -26,6 +26,16 @@ defined('APP_NAMESPACE') || define('APP_NAMESPACE', 'App');
 defined('COMPOSER_PATH') || define('COMPOSER_PATH', ROOTPATH . 'vendor/autoload.php');
 
 /*
+ | --------------------------------------------------------------------------
+ | Uploaded files
+ | --------------------------------------------------------------------------
+ |
+ | The folder that holds "uploads/". The desktop app keeps it with the user's
+ | data, so that updating the program never removes a picture.
+ */
+defined('PUBLIC_DATA') || define('PUBLIC_DATA', getenv('OSPOS_PUBLIC_DATA') ? rtrim(str_replace('\\', '/', getenv('OSPOS_PUBLIC_DATA')), '/') . '/' : FCPATH);
+
+/*
  |--------------------------------------------------------------------------
  | Timing Constants
  |--------------------------------------------------------------------------

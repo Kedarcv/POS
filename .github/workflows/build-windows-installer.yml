@@ -13,6 +13,10 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      # Files must be the same as on the server, or every update is a full download.
+      - name: Keep line endings
+        run: git config --global core.autocrlf false
+
       - name: Checkout Repository
         uses: actions/checkout@v4
 
@@ -42,10 +46,33 @@ jobs:
           chmod +x download-binaries.sh
           ./download-binaries.sh windows
 
+      - name: Number this version
+        shell: bash
+        run: echo "{\"version\":$(date +%s)}" > release.json
+
       - name: Build Electron App
         run: npm run electron:build-win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test the updater
+        run: node --test tests/desktop/releases.test.mjs
+
+      - name: Install the app and test it, with a good and a broken update
+        shell: pwsh
+        timeout-minutes: 30
+        run: |
+          $setup = Get-ChildItem dist/electron/*.exe | Select-Object -First 1
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/S', '/D=C:\bl'
+          node tests/desktop/smoke.mjs "C:\bl\BeamLink POS.exe" .
+
+      - name: Keep the app's log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-log
+          path: ~/AppData/Roaming/BeamLink POS/logs
+          if-no-files-found: ignore
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4

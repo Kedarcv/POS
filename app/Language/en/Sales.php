@@ -267,6 +267,7 @@ return [
     'print_deadline_invalid' => 'Enter a valid date and time.',
     'print_job_sent' => '{0} was sent to the print shop.',
     'print_waiting' => 'Sent, waiting for the print shop',
+    'print_not_delivered' => 'Saved, not delivered to the print shop yet',
     'send_to_printing' => 'Send to printing',
     'print_queue' => 'Print shop',
     'print_details' => 'What has to be printed',

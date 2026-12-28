@@ -8,6 +8,8 @@ use App\Libraries\BeamlinkSync;
 use App\Libraries\Print_ink_estimator;
 use App\Libraries\Print_performance;
 use App\Libraries\Print_shop;
+use App\Libraries\Sync\Job_links;
+use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Item_quantity;
@@ -21,6 +23,8 @@ use App\Models\Printmaterial;
 use App\Models\Printmaterialusage;
 use App\Models\Printpricing;
 use App\Models\Stock_location;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
 
@@ -40,9 +44,18 @@ class Printjobs extends Secure_Controller
     protected Machine $machine;
     private Print_shop $printShop;
 
+    /** Orders, prices and set-up. People who only print see their jobs, not these. */
+    private const OFFICE_ONLY = [
+        'new', 'edit', 'save', 'delete', 'assign', 'sync', 'estimate', 'quickAddClient', 'pricing', 'savePricing', 'deletePricing', 'processes', 'saveProcess', 'deleteProcess',
+        'settings', 'saveSettings', 'saveMaterial', 'deleteMaterial', 'receiveMaterial',
+    ];
+
     public function __construct()
     {
         parent::__construct('printjobs');
+        if ($this->isPrintOperator && in_array(service('router')->methodName(), self::OFFICE_ONLY, true)) {
+            throw new RedirectException(redirect()->to(base_url('printjobs'))->with('error', 'That is done by the till or a manager.'));
+        }
         $this->printJob      = model(Printjob::class);
         $this->printJobFile  = model(Printjobfile::class);
         $this->printMaterial = model(Printmaterial::class);
@@ -109,11 +122,14 @@ class Printjobs extends Secure_Controller
         // Artwork/reference files — a design sent over WhatsApp, a customer's
         // own PDF, whatever the team needs on hand to actually run the job.
         $data['attachments'] = $this->printJobFile->getForJob($id);
+        $data['may_change']  = $this->mayChangeOwn($data['job']);
 
         // Load material usage for this job
         $usageModel             = model(Printmaterialusage::class);
         $data['material_usage'] = $usageModel->getByJob($id);
         $data['events']         = model(Print_job_event::class)->getForJob($id);
+        $data['link']           = (new Job_links(db_connect()))->find($id);
+        $data['link_name']      = $data['link'] === null ? '' : (string) (model(Branch::class)->findByCode($data['link']->peer_code)->name ?? $data['link']->peer_code);
         $data['sender']         = $data['job']->sent_by ? $this->employee->get_info((int) $data['job']->sent_by) : null;
 
         // Process + ink estimate (recomputed live so it reflects current rates)
@@ -160,52 +176,66 @@ class Printjobs extends Secure_Controller
             return redirect()->to('/printjobs')->with('error', 'Print job not found.');
         }
 
-        $file = $this->request->getFile('attachment');
-        if (! $file) {
-            return redirect()->to($page)->with('error', 'Choose a file first.');
+        $kind   = $this->request->getPost('kind') === Printjobfile::READY ? Printjobfile::READY : Printjobfile::RAW;
+        $files  = $this->request->getFileMultiple('attachments') ?? array_filter([$this->request->getFile('attachment')]);
+        $result = $this->storeFiles($jobId, $files, $kind);
+        if ($result['problems'] !== []) {
+            return redirect()->to($page)->with('error', implode(' ', $result['problems']) . ($result['added'] > 0 ? " The other {$result['added']} were added." : ''));
         }
 
-        $allowedExt = array_merge(Printjobfile::IMAGE_TYPES, Printjobfile::DOC_TYPES);
-        $validation_rule = [
-            'attachment' => [
-                'label' => 'Attachment',
-                'rules' => [
-                    'uploaded[attachment]',
-                    'max_size[attachment,10240]', // 10MB — WhatsApp forwards and scanned PDFs can be sizable
-                    'mime_in[attachment,image/png,image/jpeg,image/gif,image/webp,application/pdf]',
-                    'ext_in[attachment,' . implode(',', $allowedExt) . ']',
-                ],
-            ],
-        ];
+        return $result['added'] === 0
+            ? redirect()->to($page)->with('error', 'Choose a file first.')
+            : redirect()->to($page)->with('message', $result['added'] === 1 ? 'File added.' : $result['added'] . ' files added.');
+    }
 
-        if (! $this->validate($validation_rule)) {
-            return redirect()->to($page)->with('error', $this->validator->getError('attachment'));
-        }
-
-        $uploadDir = FCPATH . 'uploads/print_jobs/';
+    /**
+     * Keep the pictures and PDFs among the uploaded files.
+     *
+     * @param array<UploadedFile> $files
+     *
+     * @return array{added: int, problems: list<string>}
+     */
+    private function storeFiles(int $jobId, array $files, string $kind): array
+    {
+        $types     = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'gif', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
+        $uploadDir = PUBLIC_DATA . 'uploads/print_jobs/';
+        $added     = 0;
+        $problems  = [];
         if (! is_dir($uploadDir)) {
             mkdir($uploadDir, 0755, true);
         }
 
-        $originalName = $file->getClientName();
-        $ext          = $file->guessExtension();
-        $storedName   = $jobId . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
-        $fileSize     = $file->getSize();
+        foreach ($files as $file) {
+            if ($file->getError() === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+            $name    = mb_substr($file->getClientName(), 0, 255);
+            $tooBig  = in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true) || $file->getSize() > Printjobfile::MAX_MB * 1024 * 1024;
+            // Decided by what is in the file, not by what it is called.
+            $type    = ! $tooBig && $file->isValid() ? $types[$file->getMimeType()] ?? null : null;
+            $problem = match (true) {
+                $tooBig            => "{$name} is larger than " . Printjobfile::MAX_MB . ' MB.',
+                ! $file->isValid() => "{$name} did not arrive completely. Try again.",
+                $type === null     => "{$name} is not a picture or a PDF.",
+                default            => null,
+            };
+            if ($problem !== null) {
+                $problems[] = $problem;
 
-        $file->move($uploadDir, $storedName, true);
+                continue;
+            }
+            $size   = $file->getSize();
+            $stored = $jobId . '_' . bin2hex(random_bytes(6)) . '.' . $type;
+            $file->move($uploadDir, $stored, true);
+            $this->printJobFile->insert([
+                'print_job_id' => $jobId, 'file_name' => $name, 'file_path' => 'uploads/print_jobs/' . $stored, 'file_type' => $type, 'kind' => $kind, 'file_size' => $size,
+                'created_at'   => date('Y-m-d H:i:s'),
+            ]);
+            $this->printShop->record($jobId, 'file_added', $this->personId(), ($kind === Printjobfile::READY ? 'Ready to print: ' : 'Raw: ') . $name);
+            $added++;
+        }
 
-        $this->printJobFile->insert([
-            'print_job_id' => $jobId,
-            'file_name'    => $originalName,
-            'file_path'    => 'uploads/print_jobs/' . $storedName,
-            'file_type'    => $ext,
-            'file_size'    => $fileSize,
-            'created_at'   => date('Y-m-d H:i:s'),
-        ]);
-
-        $this->printShop->record($jobId, 'file_added', $this->personId(), $originalName);
-
-        return redirect()->to($page)->with('message', 'File attached.');
+        return ['added' => $added, 'problems' => $problems];
     }
 
     /**
@@ -220,7 +250,7 @@ class Printjobs extends Secure_Controller
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
 
-        $fullPath = FCPATH . $file->file_path;
+        $fullPath = PUBLIC_DATA . $file->file_path;
         if (! is_file($fullPath)) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
@@ -242,6 +272,90 @@ class Printjobs extends Secure_Controller
         $this->printShop->record((int) $file->print_job_id, 'file_removed', $this->personId(), $file->file_name);
 
         return redirect()->to('/printjobs/view/' . $file->print_job_id)->with('message', 'File removed.');
+    }
+
+    /**
+     * GET /printjobs/mine and /printjobs/mine/(:num) — a job made in the print
+     * shop itself, by someone who does not see prices.
+     */
+    public function mine(int $id = 0): ResponseInterface|string
+    {
+        $job = $id > 0 ? $this->printJob->find($id) : null;
+        if ($id > 0 && ! $this->mayChangeOwn($job)) {
+            return redirect()->to($job === null ? '/printjobs' : '/printjobs/view/' . $id)->with('error', 'This job can only be changed by the office now.');
+        }
+
+        return view('printjobs/my_form', ['title' => $job === null ? lang('Printjobs.new_job') : lang('Printjobs.edit_job') . ' ' . $job->job_number, 'job' => $job, 'machines' => $this->machine->getAvailable()]);
+    }
+
+    /**
+     * POST /printjobs/mine and /printjobs/mine/(:num)
+     */
+    public function saveMine(int $id = 0): ResponseInterface
+    {
+        $job = $id > 0 ? $this->printJob->find($id) : null;
+        if ($id > 0 && ! $this->mayChangeOwn($job)) {
+            return redirect()->to($job === null ? '/printjobs' : '/printjobs/view/' . $id)->with('error', 'This job can only be changed by the office now.');
+        }
+        $back  = '/printjobs/mine' . ($id > 0 ? '/' . $id : '');
+        $rules = [
+            'job_type' => 'required|in_list[' . implode(',', Printjob::JOB_TYPES) . ']', 'quantity' => 'required|is_natural_no_zero|less_than_equal_to[1000000]',
+            'notes'    => ['label' => 'What has to be done', 'rules' => 'required|max_length[5000]'], 'client_name' => 'permit_empty|max_length[120]', 'client_phone' => 'permit_empty|max_length[40]',
+            'width_mm' => 'permit_empty|is_natural_no_zero|less_than_equal_to[1000000]', 'height_mm' => 'permit_empty|is_natural_no_zero|less_than_equal_to[1000000]', 'material' => 'permit_empty|max_length[100]',
+            'finish'   => 'required|in_list[' . implode(',', Printjob::FINISHES) . ']', 'colors' => 'required|in_list[' . implode(',', Printjob::COLOR_MODES) . ']', 'machine' => 'permit_empty|max_length[100]',
+            'priority' => 'required|in_list[' . implode(',', Print_shop::PRIORITIES) . ']', 'deadline' => 'permit_empty|valid_date',
+            'difficulty' => ['label' => 'How hard is this job', 'rules' => 'required|is_natural_no_zero|less_than_equal_to[' . Print_shop::HARDEST . ']'],
+        ];
+        if (! $this->validate($rules)) {
+            return redirect()->to($back)->withInput()->with('error', implode(' ', $this->validator->getErrors()));
+        }
+
+        $text  = fn (string $field): ?string => trim((string) $this->request->getPost($field)) ?: null;
+        $input = [
+            'job_type' => $text('job_type'), 'quantity' => (int) $text('quantity'), 'priority' => $text('priority'), 'notes' => $text('notes'), 'client_phone' => $text('client_phone'),
+            'width_mm' => $text('width_mm'), 'height_mm' => $text('height_mm'), 'material' => $text('material'), 'finish' => $text('finish'), 'colors' => $text('colors'), 'machine' => $text('machine'),
+            'deadline' => $text('deadline') === null ? null : date('Y-m-d H:i:s', strtotime($text('deadline'))),
+        ];
+
+        try {
+            $difficulty = (int) $text('difficulty');
+            if ($job !== null) {
+                $this->printShop->setDifficulty($id, $difficulty, $this->personId());
+                $this->printJob->update($id, $input);
+                $this->printShop->record($id, 'edited', $this->personId());
+                $this->printShop->queueErpUpdate($id);
+
+                return redirect()->to('/printjobs/view/' . $id)->with('message', lang('Printjobs.saved'));
+            }
+            if ($text('client_name') !== null) {
+                $input['notes'] = 'Customer: ' . $text('client_name') . "\n" . $input['notes'];
+            }
+            $id = (int) $this->printShop->create($input + ['difficulty' => $difficulty], $this->personId())->id;
+            // Whoever makes a job here works on it, unless another computer does the printing.
+            if ((new Job_links(db_connect()))->find($id) === null) {
+                $this->printShop->accept($id, $this->personId());
+            }
+        } catch (DomainException $e) {
+            return redirect()->to($back)->withInput()->with('error', $e->getMessage());
+        }
+
+        $problems = [];
+
+        foreach (['raw_files' => Printjobfile::RAW, 'ready_files' => Printjobfile::READY] as $field => $kind) {
+            $problems = [...$problems, ...$this->storeFiles($id, $this->request->getFileMultiple($field) ?? [], $kind)['problems']];
+        }
+
+        return $problems === []
+            ? redirect()->to('/printjobs/view/' . $id)->with('message', 'Job created and put on your list.')
+            : redirect()->to('/printjobs/view/' . $id)->with('error', 'The job was created. ' . implode(' ', $problems));
+    }
+
+    /**
+     * Until the office has priced it, the person who made a job may correct it.
+     */
+    private function mayChangeOwn(?object $job): bool
+    {
+        return $job !== null && (int) $job->sent_by === $this->personId() && (float) $job->total_cost === 0.0 && $job->sale_id === null && ! in_array($job->status, ['collected', 'cancelled'], true);
     }
 
     /**
@@ -440,7 +554,7 @@ class Printjobs extends Secure_Controller
     {
         $jobs = $this->printJob->getIncoming();
 
-        return $this->response->setJSON(['count' => count($jobs), 'ids' => array_map(static fn ($job) => (int) $job->id, $jobs)]);
+        return $this->response->setJSON(['count' => count($jobs), 'ids' => array_map(static fn ($job) => (int) $job->id, $jobs), 'stamp' => $this->printJob->stamp()]);
     }
 
     /**
@@ -640,11 +754,12 @@ class Printjobs extends Secure_Controller
 
     private function removeFile(object $file): void
     {
-        $path = FCPATH . $file->file_path;
-        if (is_file($path)) {
+        $path = PUBLIC_DATA . $file->file_path;
+        if ($file->file_path !== '' && is_file($path)) {
             unlink($path);
         }
         $this->printJobFile->delete($file->id);
+        (new Job_links(db_connect()))->fileRemoved((int) $file->print_job_id, $file->uuid);
     }
 
     // ═══════════════════════════════════════════

@@ -331,4 +331,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'پاڵپشتی داواکاری کار',
     'work_order_format'                         => 'فۆڕماتی داواکاری کار',
+    'server' => '',
 ];

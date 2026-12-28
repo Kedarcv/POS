@@ -11,6 +11,8 @@ use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use Tests\Controllers\SignsInTrait;
 
+require_once __DIR__ . '/../Controllers/SignsInTrait.php';
+
 /**
  * @internal
  */

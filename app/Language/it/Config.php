@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => "Supporto all'ordine (Work Order Support)",
     'work_order_format'                         => 'Formato ordine di lavoro/commessa',
+    'server' => '',
 ];

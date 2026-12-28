@@ -2,6 +2,8 @@
 
 namespace App\Controllers;
 
+use App\Libraries\Sync\Join_request;
+use App\Libraries\Sync\Sync_settings;
 use App\Libraries\Barcode_lib;
 use App\Libraries\Mailchimp_lib;
 use App\Libraries\Receiving_lib;
@@ -278,6 +280,14 @@ class Config extends Secure_Controller
 
         $data['mailchimp']['lists'] = $this->_mailchimp();
 
+        // Connecting to a server belongs to the Branches page, so it takes that permission.
+        $server                   = new Sync_settings($this->db);
+        $data['can_set_server']   = $this->employee->has_grant('branches', (int) $this->session->get('person_id'));
+        $data['server_role']      = $server->role();
+        $data['server_join']      = (new Join_request($this->db))->status();
+        $data['server_address']   = $server->get('sync_hq_url');
+        $data['server_catalogue'] = $server->get('sync_catalogue', '1') === '1';
+
         return view('configs/manage', $data);
     }
 
@@ -359,7 +369,7 @@ class Config extends Secure_Controller
             'file_ext'  => $file->guessExtension()
         ];
 
-        $file->move(FCPATH . 'uploads/', $file_info['raw_name'] . '.' . $file_info['file_ext'], true);
+        $file->move(PUBLIC_DATA . 'uploads/', $file_info['raw_name'] . '.' . $file_info['file_ext'], true);
 
         return ($file_info);
     }

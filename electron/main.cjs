@@ -1,11 +1,13 @@
-const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, Notification, dialog, shell, ipcMain, net: web, powerMonitor } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const http = require('http');
-const waitOn = require('wait-on');
-const treeKill = require('tree-kill');
+
+const beamlink = global.beamlink;
+const waitOn = beamlink.require('wait-on');
+const treeKill = beamlink.require('tree-kill');
 
 let mainWindow = null;
 let splashWindow = null;
@@ -16,9 +18,16 @@ let startupFailed = false;
 let printJobSyncTimer = null;
 let workerProcess = null;
 let workerTimer = null;
+let updateTimer = null;
+let updateReady = false;
 
 const PRINT_JOB_SYNC_INTERVAL_MS = 30000;
+// Where a new install registers itself. The server still has to let it in.
+const SERVER_ADDRESS = process.env.BEAMLINK_SERVER || 'https://beam-link.tech';
 const WORKER_RESTART_MS = 30 * 1000;
+const UPDATE_CHECK_MS = 30 * 60 * 1000;
+const UPDATE_FIRST_CHECK_MS = Number(process.env.BEAMLINK_FIRST_CHECK_MS) || 60 * 1000;
+const NIGHT_IDLE_SECONDS = 60 * 60;
 
 const APP_NAME = 'BeamLink POS';
 
@@ -33,13 +42,14 @@ const exe = (name) => (isWin ? `${name}.exe` : name);
 
 // Determine paths based on whether we are in dev or packaged mode
 const isPackaged = app.isPackaged;
-const rootPath = isPackaged ? process.resourcesPath : path.join(__dirname, '..');
-const binPath = path.join(rootPath, 'installer', 'bin');
+// The program itself may be an update; PHP and MariaDB come with the installer.
+const rootPath = beamlink.root;
+const binPath = path.join(beamlink.installedDir, 'installer', 'bin');
 
 const mariadbDir = path.join(binPath, 'mariadb');
 const phpDir = path.join(binPath, 'php');
 const publicDir = path.join(rootPath, 'public');
-const rewriteScript = path.join(rootPath, 'vendor', 'codeigniter4', 'framework', 'system', 'rewrite.php');
+const rewriteScript = path.join(rootPath, 'app', 'desktop_router.php');
 const sparkScript = path.join(rootPath, 'spark');
 
 // User data path (C:\Users\<user>\AppData\Roaming\BeamLink POS on Windows)
@@ -58,6 +68,9 @@ const mariadbAdminPath = path.join(mariadbDir, 'bin', exe('mariadb-admin'));
 
 // Inject the environment variable so CodeIgniter knows where to look for .env and writable/
 process.env.OSPOS_DATA_DIR = dataDir;
+// Uploaded pictures and design files, outside the program so no update removes them.
+const publicDataDir = path.join(dataDir, 'public');
+process.env.OSPOS_PUBLIC_DATA = publicDataDir;
 
 /* ------------------------------------------------------------------ *
  * Logging - everything lands in <userData>/logs so a shipped install
@@ -80,6 +93,7 @@ function initLogging() {
     logStream = fs.createWriteStream(logFile, { flags: 'a' });
     log(`===== ${APP_NAME} starting (packaged=${isPackaged}, pid=${process.pid}) =====`);
     log(`rootPath=${rootPath}`);
+    log(`version=${beamlink.version}${beamlink.isNew ? ' (first start of this update)' : ''}`);
     log(`dataDir=${dataDir}`);
 }
 
@@ -642,6 +656,11 @@ function buildMenu() {
                     label: 'Open logs folder',
                     click: () => shell.openPath(logsDir),
                 },
+                {
+                    label: updateReady ? 'Restart to use the new update' : 'Up to date with the server',
+                    enabled: updateReady,
+                    click: () => restartApp(),
+                },
                 { type: 'separator' },
                 { role: 'quit', label: 'Exit' },
             ],
@@ -696,14 +715,22 @@ function ensureDirectories() {
         path.join(dataDir, 'writable', 'uploads'),
         path.join(dataDir, 'writable', 'backup'),
         path.join(dataDir, 'writable', 'debugbar'),
+        path.join(publicDataDir, 'uploads', 'item_pics'),
+        path.join(publicDataDir, 'uploads', 'print_jobs'),
     ];
     dirs.forEach((dir) => {
         if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     });
 
+    // Installs from before updates kept uploads inside the program folder.
+    const oldUploads = path.join(beamlink.installedDir, 'public', 'uploads');
+    if (isPackaged && fs.existsSync(oldUploads)) {
+        fs.cpSync(oldUploads, path.join(publicDataDir, 'uploads'), { recursive: true, force: false });
+    }
+
     // Copy .env.example as .env if not present (required for CodeIgniter to boot)
     if (!fs.existsSync(envPath)) {
-        const envSource = path.join(rootPath, '.env.example');
+        const envSource = path.join(beamlink.installedDir, '.env.example');
         if (!fs.existsSync(envSource)) {
             throw new Error(`Missing .env.example at ${envSource}`);
         }
@@ -853,6 +880,65 @@ async function provisionDatabase() {
     }
 }
 
+// A new version may change the tables, so keep the database as it was.
+async function backUpBeforeUpdate() {
+    setSplashStatus('Backing up before the update\u2026');
+    const folder = path.join(dataDir, 'writable', 'backup');
+    const file = path.join(folder, `before-update-${beamlink.version}.sql`);
+    const { code } = await run(path.join(mariadbDir, 'bin', exe('mariadb-dump')), [
+        `--defaults-file=${myIniPath}`,
+        '-u', 'root', '-P', String(DB_PORT), '-h', '127.0.0.1',
+        '--single-transaction', '--routines', '--triggers', `--result-file=${file}`, 'ospos',
+    ]);
+    if (code !== 0) throw new Error('The database could not be backed up before the update.');
+    const old = fs.readdirSync(folder).filter((name) => /^before-update-\d+\.sql$/.test(name)).sort().slice(0, -3);
+    old.forEach((name) => fs.rmSync(path.join(folder, name), { force: true }));
+}
+
+/* ------------------------------------------------------------------ *
+ * Updates from the server
+ * ------------------------------------------------------------------ */
+
+async function download(url) {
+    const response = await web.fetch(url, { signal: AbortSignal.timeout(120000), cache: 'no-store' });
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    return Buffer.from(await response.arrayBuffer());
+}
+
+// Fetched quietly while people work and used from the next start. A till that
+// is left on overnight restarts by itself once nobody has touched it for an hour.
+function startUpdates() {
+    if (!isPackaged) return;
+    const publicKey = fs.readFileSync(path.join(beamlink.installedDir, 'electron', 'update-key.pem'), 'utf-8');
+    let busy = false;
+    const check = async () => {
+        if (busy || isQuitting) return;
+        busy = true;
+        try {
+            const version = await beamlink.releases.fetchUpdate({ server: SERVER_ADDRESS, publicKey, dataDir, installedDir: beamlink.installedDir, runningRoot: rootPath, get: download, log });
+            if (version) {
+                updateReady = true;
+                buildMenu();
+                new Notification({ title: APP_NAME, body: 'An update is ready. It is used the next time the app starts.' }).show();
+            }
+        } catch (err) {
+            log(`Update check: ${err.message}`);
+        } finally {
+            busy = false;
+        }
+        const hour = new Date().getHours();
+        if (updateReady && (hour >= 21 || hour < 5) && powerMonitor.getSystemIdleTime() > NIGHT_IDLE_SECONDS) restartApp();
+    };
+    setTimeout(check, UPDATE_FIRST_CHECK_MS);
+    updateTimer = setInterval(check, UPDATE_CHECK_MS);
+}
+
+function restartApp() {
+    log('Restarting');
+    app.relaunch();
+    app.quit();
+}
+
 async function runMigrations() {
     if (!fs.existsSync(sparkScript)) {
         log(`spark script not found at ${sparkScript}, skipping migrations`);
@@ -933,6 +1019,9 @@ function startPHP() {
             };
 
             setDirective('extension_dir', extDir);
+            // PHP allows 2 MB by default, which most design photos exceed.
+            setDirective('upload_max_filesize', '32M');
+            setDirective('post_max_size', '40M');
             // Without an explicit CA bundle, cURL/OpenSSL in this bundled,
             // non-system-installed PHP can't verify any HTTPS certificate
             // chain at all — every outbound call (EcoCash, ZIMRA, Pesepay,
@@ -1061,6 +1150,13 @@ function fail(err) {
     log(`STARTUP ERROR: ${message}`);
     if (err && err.stack) log(err.stack);
 
+    // An update that does not start is dropped, and the version before it runs.
+    if (beamlink.fallBack()) {
+        log('Going back to the version before this update');
+        restartApp();
+        return;
+    }
+
     if (splashWindow && !splashWindow.isDestroyed()) {
         splashWindow.webContents
             .executeJavaScript(`window.setError(${JSON.stringify(message)})`)
@@ -1090,6 +1186,7 @@ async function startup() {
     await initDatabaseIfNeeded();
     await startDatabaseServer();
     await provisionDatabase();
+    if (beamlink.isNew) await backUpBeforeUpdate();
     await runMigrations();
 
     startPHP();
@@ -1102,6 +1199,8 @@ async function startup() {
     await createMainWindow();
     startPrintJobAutoSync();
     startSyncWorker();
+    beamlink.confirm();
+    startUpdates();
     log('Startup complete');
 }
 
@@ -1150,7 +1249,7 @@ function startSyncWorker() {
     const child = spawn(phpBinary, [sparkScript, 'sync:worker'], {
         cwd: rootPath,
         windowsHide: true,
-        env: { ...process.env, OSPOS_DATA_DIR: dataDir, PHPRC: phpDir },
+        env: { ...process.env, BEAMLINK_SERVER: SERVER_ADDRESS, OSPOS_DATA_DIR: dataDir, PHPRC: phpDir },
     });
     workerProcess = child;
     pipeToLog(child, 'worker');
@@ -1173,6 +1272,7 @@ async function stopSyncWorker() {
 
 async function shutdown() {
     log('Shutting down');
+    clearInterval(updateTimer);
     await stopSyncWorker();
     if (printJobSyncTimer) {
         clearInterval(printJobSyncTimer);
@@ -1188,36 +1288,32 @@ async function shutdown() {
     if (logStream) logStream.end();
 }
 
-// A second instance would fight the first over the data directory and ports.
-if (!app.requestSingleInstanceLock()) {
-    app.quit();
-} else {
-    app.on('second-instance', () => {
-        const win = mainWindow || splashWindow;
-        if (win && !win.isDestroyed()) {
-            if (win.isMinimized()) win.restore();
-            win.focus();
-        }
-    });
+// boot.cjs already made sure that this is the only copy running.
+app.on('second-instance', () => {
+    const win = mainWindow || splashWindow;
+    if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        win.focus();
+    }
+});
 
-    app.whenReady().then(async () => {
-        initLogging();
-        createSplash();
-        try {
-            await startup();
-        } catch (err) {
-            fail(err);
-        }
-    });
+app.whenReady().then(async () => {
+    initLogging();
+    createSplash();
+    try {
+        await startup();
+    } catch (err) {
+        fail(err);
+    }
+});
 
-    app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => app.quit());
 
-    app.on('before-quit', (event) => {
-        if (isQuitting) return;
-        isQuitting = true;
-        event.preventDefault();
-        shutdown()
-            .catch((err) => log(`Shutdown error: ${err.message}`))
-            .finally(() => app.exit(startupFailed ? 1 : 0));
-    });
-}
+app.on('before-quit', (event) => {
+    if (isQuitting) return;
+    isQuitting = true;
+    event.preventDefault();
+    shutdown()
+        .catch((err) => log(`Shutdown error: ${err.message}`))
+        .finally(() => app.exit(startupFailed ? 1 : 0));
+});

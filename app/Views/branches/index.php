@@ -4,8 +4,14 @@
  * @var list<object>       $branches
  * @var array<int, object> $today
  * @var array<int, float>  $value
+ * @var list<object>       $devices    computers asking to connect
+ * @var array<int, list<object>> $places
+ * @var string             $free_code
+ * @var int                $open_until
+ * @var array<int, int>    $waiting messages each computer has not collected yet
  */
 $is_hq = $role === 'hq';
+$names = array_column($branches, 'name', 'code');
 ?>
 <?= view('partial/header') ?>
 <?= view('branches/nav') ?>
@@ -17,6 +23,9 @@ $is_hq = $role === 'hq';
     <?php } ?>
 </div>
 
+<?php if ($is_hq) { ?>
+    <?= view('branches/devices', ['devices' => $devices, 'places' => $places, 'free_code' => $free_code, 'open_until' => $open_until, 'branches' => $branches]) ?>
+<?php } ?>
 <?php if ($role === 'off') { ?>
     <div class="alert alert-info">
         This install is not connected to other branches yet. <a class="alert-link" href="<?= base_url('branches/setup') ?>">Set up the connection</a> to combine sales and stock.
@@ -44,14 +53,15 @@ $is_hq = $role === 'hq';
                     <?php if ($b->is_hq) { ?><span class="label label-primary">Head office</span><?php } ?>
                     <?php if ($b->is_self) { ?><span class="label label-default">You are here</span><?php } ?>
                     <?php if ($b->status === 'closed') { ?><span class="label label-danger">Closed</span><?php } ?>
-                    <br><small class="text-muted"><?= esc(implode(', ', array_filter([$b->address, $b->city]))) ?></small>
+                    <br><small class="text-muted"><?= esc(implode(' · ', array_filter([$b->address, $b->city, $b->shop_code === '' ? '' : 'same shop as ' . ($names[$b->shop_code] ?? $b->shop_code),
+                        $b->print_code === '' ? '' : 'prints at ' . ($names[$b->print_code] ?? $b->print_code)]))) ?></small>
                 </td>
                 <td><?= esc($b->manager) ?><br><small class="text-muted"><?= esc($b->phone) ?></small></td>
                 <?php if ($is_hq) { ?>
                     <td class="text-right"><?= (int) ($day->sales ?? 0) ?></td>
                     <td class="text-right"><?= to_currency((string) ($day->total ?? 0)) ?></td>
-                    <td class="text-right"><?= to_currency((string) ($value[(int) $b->id] ?? 0)) ?></td>
-                    <td><?= view('branches/last_seen', ['branch' => $b]) ?></td>
+                    <td class="text-right"><?= $b->shop_code === '' ? to_currency((string) ($value[(int) $b->id] ?? 0)) : '<span class="text-muted">shared</span>' ?></td>
+                    <td><?= view('branches/last_seen', ['branch' => $b]) ?><?php if (($waiting[(int) $b->id] ?? 0) > 0) { ?><br><small class="text-warning"><?= $waiting[(int) $b->id] ?> messages waiting for it</small><?php } ?></td>
                 <?php } ?>
                 <td class="text-right">
                     <?php if ($role !== 'branch') { ?><a class="btn btn-default btn-sm" href="<?= base_url('branches/edit/' . $b->id) ?>">Edit</a><?php } ?>

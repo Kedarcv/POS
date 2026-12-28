@@ -19,6 +19,10 @@ class Dashboard extends Secure_Controller
 
     public function index()
     {
+        // The takings are not for the print shop, and it has nothing to do here.
+        if ($this->isPrintOperator) {
+            return redirect()->to(base_url('printjobs'));
+        }
         $today      = date('Y-m-d');
         $monthStart = date('Y-m-01');
         $weekStart  = date('Y-m-d', strtotime('-6 days'));

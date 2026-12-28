@@ -5,6 +5,7 @@
  * @var string                                                  $tab
  * @var string                                                  $role
  * @var string                                                  $title
+ * @var array{state:string}|null                                $join
  * @var array{worker:bool,pending:int,last_ok:int,error:string} $health
  */
 $tabs = ['index' => ['branches', 'Branches', 'home']];
@@ -12,7 +13,8 @@ if ($role === 'hq') {
     $tabs += [
         'reports' => ['branches/reports', 'Sales', 'stats'],
         'stock'   => ['branches/stock', 'Stock', 'th'],
-        'records' => ['branches/records', 'Other records', 'list-alt'],
+        'records'  => ['branches/records', 'Other records', 'list-alt'],
+        'webhooks' => ['branches/webhooks', 'Webhooks', 'send'],
     ];
 }
 $tabs += [
@@ -22,6 +24,7 @@ $tabs += [
 $active = ['form' => 'index', 'view' => 'index', 'transfer' => 'transfers', 'transfer_form' => 'transfers'][$tab] ?? $tab;
 
 [$style, $text] = match (true) {
+    $join !== null && $role === 'off' => ['info', $join['state'] === 'refused' ? 'Refused by the server' : 'Connecting to the server'],
     $role === 'off'         => ['default', 'Not connected'],
     $health['error'] !== '' => ['warning', 'Cannot sync, ' . $health['pending'] . ' waiting'],
     ! $health['worker']     => ['warning', 'Background worker is not running'],

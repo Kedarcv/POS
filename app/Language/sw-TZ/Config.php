@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Msaada wa Agizo la Kazi',
     'work_order_format'                         => 'Muundo wa Agizo la Kazi',
+    'server' => '',
 ];

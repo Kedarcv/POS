@@ -137,6 +137,32 @@ class Database extends Config
             $config['username'] = !getenv('MYSQL_USERNAME') ? $config['username'] : getenv('MYSQL_USERNAME');
             $config['password'] = !getenv('MYSQL_PASSWORD') ? $config['password'] : getenv('MYSQL_PASSWORD');
             $config['database'] = !getenv('MYSQL_DB_NAME') ? $config['database'] : getenv('MYSQL_DB_NAME');
+            $config['port']     = !getenv('MYSQL_PORT') ? $config['port'] : (int) getenv('MYSQL_PORT');
+            $config['encrypt']  = $this->encryption();
         }
+    }
+
+    /**
+     * For a database on another machine. MYSQL_SSL=true encrypts the connection;
+     * MYSQL_SSL_CA, a certificate as text, also proves it is the right database.
+     *
+     * @return array<string, bool|string>|false
+     */
+    private function encryption(): array|false
+    {
+        if (getenv('MYSQL_SSL') !== 'true') {
+            return false;
+        }
+        $certificate = (string) getenv('MYSQL_SSL_CA');
+        if ($certificate === '') {
+            return ['ssl_cipher' => 'DEFAULT', 'ssl_verify' => false];
+        }
+        $path = sys_get_temp_dir() . '/pos-db-ca-' . md5($certificate) . '.pem';
+        if (! is_file($path)) {
+            file_put_contents($path . getmypid(), $certificate);
+            rename($path . getmypid(), $path);
+        }
+
+        return ['ssl_ca' => $path, 'ssl_verify' => true];
     }
 }

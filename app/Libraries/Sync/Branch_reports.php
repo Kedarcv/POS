@@ -89,7 +89,8 @@ class Branch_reports
     }
 
     /**
-     * One row per product, whatever its local id in each branch.
+     * One row per product, whatever its local id in each branch. A shelf
+     * shared by several computers counts once, as the main one has it.
      *
      * @return list<array{name:string,number:string,category:string,total:float,low:bool,branches:array<int,array{quantity:float,low:bool}>}>
      */
@@ -99,7 +100,7 @@ class Branch_reports
         $like   = '%' . $this->db->escapeLikeString($term) . '%';
         $rows   = $this->rows("SELECT branch_id, IF(item_number <> '', item_number, item_name) AS product, MAX(item_name) AS item_name, MAX(item_number) AS item_number,
                 MAX(category) AS category, SUM(quantity) AS quantity, MAX(reorder_level) AS reorder_level
-            FROM {branch_stock} WHERE deleted = 0 AND (item_name LIKE ? ESCAPE '!' OR item_number LIKE ? ESCAPE '!' OR category LIKE ? ESCAPE '!')
+            FROM {branch_stock} WHERE deleted = 0 AND branch_id NOT IN (SELECT id FROM {branches} WHERE shop_code <> '') AND (item_name LIKE ? ESCAPE '!' OR item_number LIKE ? ESCAPE '!' OR category LIKE ? ESCAPE '!')
             GROUP BY product, branch_id {$having} ORDER BY item_name, product", [$like, $like, $like]);
         $products = [];
 
@@ -122,7 +123,7 @@ class Branch_reports
      */
     public function stockValue(): array
     {
-        $rows = $this->rows('SELECT branch_id, SUM(quantity * cost_price) AS value FROM {branch_stock} WHERE deleted = 0 AND quantity > 0 GROUP BY branch_id', []);
+        $rows = $this->rows("SELECT branch_id, SUM(quantity * cost_price) AS value FROM {branch_stock} WHERE deleted = 0 AND branch_id NOT IN (SELECT id FROM {branches} WHERE shop_code <> '') AND quantity > 0 GROUP BY branch_id", []);
 
         return array_map(floatval(...), array_column($rows, 'value', 'branch_id'));
     }

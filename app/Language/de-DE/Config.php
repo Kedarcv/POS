@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Unterstützung von Arbeitsaufträgen',
     'work_order_format'                         => 'Arbeitsauftragsformat',
+    'server' => '',
 ];

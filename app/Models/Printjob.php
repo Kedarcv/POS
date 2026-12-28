@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Libraries\BeamlinkSync;
+use App\Libraries\Sync\Job_links;
 use CodeIgniter\Model;
 
 class Printjob extends Model
@@ -131,11 +132,14 @@ class Printjob extends Model
     public function getIncoming(): array
     {
         return $this->db->table($this->table . ' AS j')
-            ->select("j.*, CONCAT(p.first_name, ' ', p.last_name) AS sent_by_name, CONCAT(c.first_name, ' ', c.last_name) AS customer_name")
+            ->select("j.*, l.peer_code, COALESCE(CONCAT(p.first_name, ' ', p.last_name), l.sent_by_name) AS sent_by_name, COALESCE(CONCAT(c.first_name, ' ', c.last_name), l.customer_name) AS customer_name")
+            ->join('print_job_links AS l', 'l.print_job_id = j.id', 'left')
             ->join('people AS p', 'p.person_id = j.sent_by', 'left')
             ->join('people AS c', 'c.person_id = j.customer_id', 'left')
             ->where('j.accepted_at', null)
             ->where('j.status', 'pending')
+            // Jobs made on another computer are accepted there.
+            ->where('IFNULL(l.is_origin, 0) = 0', null, false)
             ->orderBy("j.priority = 'urgent'", 'DESC', false)
             ->orderBy('j.deadline IS NULL', 'ASC', false)
             ->orderBy('j.deadline', 'ASC')
@@ -152,7 +156,9 @@ class Printjob extends Model
     {
         return $this->db->table($this->table . ' AS j')
             ->select("j.id, j.job_number, j.job_type, j.quantity, j.status, j.priority, j.deadline, j.accepted_at, j.created_at, j.sale_id, j.total_cost,
-                CONCAT(a.first_name, ' ', a.last_name) AS accepted_by_name, CONCAT(c.first_name, ' ', c.last_name) AS customer_name")
+                COALESCE(CONCAT(a.first_name, ' ', a.last_name), l.accepted_by_name) AS accepted_by_name, COALESCE(CONCAT(c.first_name, ' ', c.last_name), l.customer_name) AS customer_name,
+                (l.is_origin = 1 AND l.acked_rev = 0) AS undelivered")
+            ->join('print_job_links AS l', 'l.print_job_id = j.id', 'left')
             ->join('people AS a', 'a.person_id = j.accepted_by', 'left')
             ->join('people AS c', 'c.person_id = j.customer_id', 'left')
             ->whereNotIn('j.status', self::CLOSED_STATUSES)
@@ -160,6 +166,16 @@ class Printjob extends Model
             ->orderBy('j.id', 'DESC')
             ->limit($limit)
             ->get()->getResult();
+    }
+
+    /**
+     * Changes whenever a job is added or moves on, so an open page knows it is out of date.
+     */
+    public function stamp(): string
+    {
+        $row = $this->db->table($this->table)->select('COUNT(*) AS jobs, MAX(updated_at) AS latest, SUM(CRC32(CONCAT(id, status))) AS state')->get()->getRow();
+
+        return md5("{$row->jobs} {$row->latest} {$row->state}");
     }
 
     public function getActiveJobs(): array
@@ -307,6 +323,8 @@ class Printjob extends Model
             $this->update($existing->id, $changes);
             if (isset($changes['status'])) {
                 model(Print_job_event::class)->record($existing, 'status', null, $existing->status, $changes['status'], 'From BeamLink ERP');
+            } else {
+                (new Job_links($this->db))->touch((int) $existing->id);
             }
 
             return 'updated';
@@ -336,6 +354,8 @@ class Printjob extends Model
             'external_ref' => $externalRef,
             'created_at'   => $createdAt,
         ], static fn ($v) => $v !== null && $v !== ''));
+
+        (new Job_links($this->db))->link((int) $this->getInsertID());
 
         return 'imported';
     }

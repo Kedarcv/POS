@@ -60,16 +60,26 @@ class Sync_settings
 
     public function saveKey(string $key): void
     {
-        helper('security');
-        if (! check_encryption()) {
-            throw new DomainException('The connection key could not be stored safely: this install has no encryption key.');
-        }
-        $this->set(['sync_api_key' => base64_encode(Services::encrypter()->encrypt($key))]);
+        $this->saveSecret('sync_api_key', $key);
     }
 
     public function key(): string
     {
-        $stored = $this->get('sync_api_key');
+        return $this->secret('sync_api_key');
+    }
+
+    public function saveSecret(string $name, string $key): void
+    {
+        helper('security');
+        if (! check_encryption()) {
+            throw new DomainException('The connection key could not be stored safely: this install has no encryption key.');
+        }
+        $this->set([$name => base64_encode(Services::encrypter()->encrypt($key))]);
+    }
+
+    public function secret(string $name): string
+    {
+        $stored = $this->get($name);
 
         return $stored === '' ? '' : Services::encrypter()->decrypt((string) base64_decode($stored, true));
     }

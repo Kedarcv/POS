@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Libraries;
 
+use App\Libraries\Sync\Job_links;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Employee;
@@ -42,6 +43,7 @@ class Print_shop
     private Printjob $jobs;
     private Print_job_event $events;
     private Notification $notifications;
+    private Job_links $links;
 
     public function __construct()
     {
@@ -49,6 +51,7 @@ class Print_shop
         $this->jobs          = model(Printjob::class);
         $this->events        = model(Print_job_event::class);
         $this->notifications = model(Notification::class);
+        $this->links         = new Job_links($this->db);
     }
 
     /**
@@ -86,6 +89,12 @@ class Print_shop
 
         $job = $this->jobs->find($id);
         $this->events->record($job, $fromTill ? 'sent_from_till' : 'created', $personId, null, 'pending');
+        // Made on another computer: the people there are told when it arrives.
+        if ($this->links->link((int) $id) !== null) {
+            $this->queueErpUpdate((int) $id);
+
+            return $job;
+        }
 
         $title   = ($job->priority === 'urgent' ? 'URGENT print job: ' : 'New print job: ') . $job->job_number;
         $message = $this->describe($job) . ($fromTill ? ' — sent from the till by ' . $this->personName((int) $personId) : '');
@@ -102,6 +111,7 @@ class Print_shop
     public function accept(int $id, int $personId, ?int $difficulty = null): object
     {
         $job = $this->mustFind($id);
+        $this->assertMadeHere($job);
         if ($difficulty !== null) {
             $this->assertDifficulty($difficulty);
         }
@@ -145,6 +155,10 @@ class Print_shop
         }
         if ($expected !== null && $expected !== '' && $expected !== $from) {
             throw new DomainException("{$job->job_number} was already moved to " . self::LABELS[$from] . '. Refresh to see the latest.');
+        }
+        // The till may hand over or cancel; the rest is up to whoever does the work.
+        if (! in_array($status, Printjob::CLOSED_STATUSES, true)) {
+            $this->assertMadeHere($job);
         }
 
         $this->db->transStart();
@@ -203,6 +217,7 @@ class Print_shop
     public function assign(int $id, int $employeeId, int $personId): void
     {
         $job = $this->mustFind($id);
+        $this->assertMadeHere($job);
         $this->jobs->update($id, ['assigned_to' => $employeeId > 0 ? $employeeId : null]);
         $this->events->record($job, 'assigned', $personId, null, null, $employeeId > 0 ? 'To ' . $this->personName($employeeId) : 'Unassigned');
 
@@ -223,7 +238,10 @@ class Print_shop
      */
     public function delete(int $id, int $personId): void
     {
-        $job          = $this->mustFind($id);
+        $job = $this->mustFind($id);
+        if ($this->links->find($id) !== null) {
+            throw new DomainException('Another computer has this job too, so it cannot be deleted. Cancel it instead.');
+        }
         $usageModel   = model(Printmaterialusage::class);
         $materials    = model(Printmaterial::class);
         $itemQuantity = model(Item_quantity::class);
@@ -266,9 +284,42 @@ class Print_shop
         $this->events->record($this->mustFind($id), $event, $personId ?: null, null, null, $note);
     }
 
+    /**
+     * The other computer moved the job on. Tell the people here, and let the
+     * computer that took the order tell the customer and the ERP.
+     *
+     * @param callable(callable): void $later
+     */
+    public function changedElsewhere(int $id, object $before, string $where, bool $isTill, callable $later): void
+    {
+        $job     = $this->mustFind($id);
+        $title   = match (true) {
+            $job->status === 'ready'         => "Ready to collect: {$job->job_number}",
+            $job->status !== $before->status => "{$job->job_number}: " . self::LABELS[$job->status],
+            default                          => 'Print shop received ' . $job->job_number,
+        };
+        $message = $this->describe($job) . ' — ' . $where;
+
+        if (! $isTill) {
+            $worker = (int) ($job->assigned_to ?: $job->accepted_by);
+            if ($worker > 0) {
+                $this->notifications->createNotification($worker, $title, $message, 'job_status', '/printjobs/view/' . $id);
+            }
+
+            return;
+        }
+        $this->tellSender($job, 0, $title, $message);
+        $later(function () use ($job, $before, $id): void {
+            if ($job->status !== $before->status) {
+                $this->messageClient($job);
+            }
+            $this->queueErpUpdate($id);
+        });
+    }
+
     public function queueErpUpdate(int $id): void
     {
-        if ((getenv('BEAMLINK_API_URL') ?: '') === '') {
+        if ((getenv('BEAMLINK_API_URL') ?: '') === '' || ! $this->speaksForJob($id)) {
             return;
         }
         $this->jobs->update($id, ['erp_dirty' => 1]);
@@ -299,6 +350,22 @@ class Print_shop
         }
     }
 
+    /**
+     * Only the computer that took the order talks to the customer and the ERP.
+     */
+    private function speaksForJob(int $id): bool
+    {
+        return (int) ($this->links->find($id)->is_origin ?? 1) === 1;
+    }
+
+    private function assertMadeHere(object $job): void
+    {
+        $link = $this->links->find((int) $job->id);
+        if ($link !== null && (int) $link->is_origin === 1) {
+            throw new DomainException("{$job->job_number} is made at " . (model(Branch::class)->findByCode($link->peer_code)->name ?? $link->peer_code) . '. Its progress is updated there.');
+        }
+    }
+
     private function mustFind(int $id): object
     {
         return $this->jobs->find($id) ?? throw new DomainException('This print job no longer exists.');
@@ -322,7 +389,7 @@ class Print_shop
 
     private function messageClient(object $job): void
     {
-        if ((getenv('WHATSAPP_ACCESS_TOKEN') ?: '') === '') {
+        if ((getenv('WHATSAPP_ACCESS_TOKEN') ?: '') === '' || ! $this->speaksForJob((int) $job->id)) {
             return;
         }
 

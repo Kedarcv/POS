@@ -71,6 +71,7 @@ $type_labels = [
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;"><i class="glyphicon glyphicon-print"></i> <?= esc($title) ?></h3>
+            <?php if (! $is_print_operator): ?>
             <div>
                 <a href="<?= base_url('printjobs/myjobs') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-user"></i> My Jobs
@@ -103,6 +104,9 @@ $type_labels = [
                     <i class="glyphicon glyphicon-plus"></i> <?= lang('Printjobs.new_job') ?>
                 </a>
             </div>
+            <?php else: ?>
+            <a href="<?= base_url('printjobs/mine') ?>" class="btn btn-success"><i class="glyphicon glyphicon-plus"></i> <?= lang('Printjobs.new_job') ?></a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -136,8 +140,13 @@ $type_labels = [
     </div>
     <div class="col-xs-3">
         <div class="stat-card">
+            <?php if (! $is_print_operator): ?>
             <h3><?= to_currency($pipeline_value ?? 0) ?></h3>
             <small>Pipeline Value</small>
+            <?php else: ?>
+            <h3><?= count($incoming) ?></h3>
+            <small>Waiting to be accepted</small>
+            <?php endif; ?>
         </div>
     </div>
     <div class="col-xs-3">
@@ -199,8 +208,10 @@ $type_labels = [
                                     <?php endif; ?>
                                 </div>
                             <?php endif; ?>
-                            <?php if ($job->total_cost > 0): ?>
+                            <?php if ($job->total_cost > 0 && ! $is_print_operator): ?>
                                 <div class="job-meta"><strong><?= to_currency($job->total_cost) ?></strong></div>
+                            <?php elseif ((float) $job->total_cost <= 0 && ! $is_print_operator): ?>
+                                <div class="job-meta"><span class="label label-warning">No price yet</span></div>
                             <?php endif; ?>
                             <?php if (! empty($job->notes)): ?>
                                 <div class="job-meta" style="margin-top:2px; font-style:italic;"><?= esc(mb_strimwidth($job->notes, 0, 50, '...')) ?></div>

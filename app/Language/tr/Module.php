@@ -53,4 +53,9 @@ return [
     'group_stock' => '',
     'group_money' => '',
     'group_settings' => '',
+    'print_queue' => '',
+    'print_myjobs' => '',
+    'print_history' => '',
+    'print_performance' => '',
+    'print_materials' => '',
 ];

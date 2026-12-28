@@ -8,13 +8,21 @@ use App\Libraries\Background_queue;
 use App\Libraries\Sync\Branch_reports;
 use App\Libraries\Sync\Branch_sync;
 use App\Libraries\Sync\Change_tracker;
+use App\Libraries\Sync\Devices;
+use App\Libraries\Sync\Join_request;
+use App\Libraries\Sync\Mailbox;
+use App\Libraries\Sync\Relay;
+use App\Libraries\Sync\Shop_stock;
 use App\Libraries\Sync\Sync_settings;
 use App\Libraries\Sync\Transfers;
+use App\Libraries\Sync\Unknown_key;
+use App\Libraries\Webhooks;
 use App\Models\Branch;
 use App\Models\Employee;
 use App\Models\Stock_location;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\HTTP\ResponseInterface;
 use DomainException;
 use Throwable;
 
@@ -41,11 +49,18 @@ class Branches extends Secure_Controller
     {
         $today   = date('Y-m-d');
         $reports = new Branch_reports($this->db);
+        $door    = new Devices($this->db);
+        $devices = $this->settings->role() === Sync_settings::HQ ? $door->waiting() : [];
 
         return $this->page('index', 'Branches', [
-            'branches' => $this->branches->getAllOrdered(),
-            'today'    => $reports->salesByBranch($today, $today),
-            'value'    => $reports->stockValue(),
+            'devices'    => $devices,
+            'places'     => array_combine(array_column($devices, 'id'), array_map($door->placesFor(...), $devices)),
+            'free_code'  => $door->freeCode(),
+            'open_until' => $door->openUntil(),
+            'branches'   => $this->branches->getAllOrdered(),
+            'today'      => $reports->salesByBranch($today, $today),
+            'value'      => $reports->stockValue(),
+            'waiting'    => (new Relay($this->db))->waitingCounts(),
         ]);
     }
 
@@ -59,7 +74,10 @@ class Branches extends Secure_Controller
             return $this->to('branches', 'That branch does not exist.', false);
         }
 
-        return $this->page('form', $branch === null ? 'Add a branch' : 'Edit ' . $branch->name, ['branch' => $branch]);
+        return $this->page('form', $branch === null ? 'Add a branch' : 'Edit ' . $branch->name, [
+            'branch' => $branch,
+            'others' => array_values(array_filter($this->branches->getAllOrdered(), static fn (object $b): bool => (int) $b->id !== $id)),
+        ]);
     }
 
     public function save(int $id = 0): RedirectResponse
@@ -82,6 +100,8 @@ class Branches extends Secure_Controller
             'opening_hours' => 'permit_empty|max_length[150]',
             'notes'         => 'permit_empty|max_length[2000]',
             'status'        => 'required|in_list[active,closed]',
+            'shop_code'     => 'permit_empty|alpha_numeric|max_length[12]',
+            'print_code'    => 'permit_empty|alpha_numeric|max_length[12]',
         ];
         // The code is part of document numbers, so it never changes afterwards.
         if ($branch === null) {
@@ -91,7 +111,11 @@ class Branches extends Secure_Controller
             return redirect()->to(base_url($id > 0 ? 'branches/edit/' . $id : 'branches/new'))->withInput()->with('error', implode(' ', $this->validator->getErrors()));
         }
 
-        $data = array_map(static fn (mixed $v): string => trim((string) $v), $this->request->getPost(array_keys($rules)));
+        $data    = array_map(static fn (mixed $v): string => trim((string) $v), $this->request->getPost(array_keys($rules)));
+        $problem = $this->checkShop($branch, $data);
+        if ($problem !== null) {
+            return redirect()->to(base_url($id > 0 ? 'branches/edit/' . $id : 'branches/new'))->withInput()->with('error', $problem);
+        }
         if ($branch !== null) {
             if ($branch->is_self && $data['status'] === 'closed') {
                 return redirect()->to(base_url($id > 0 ? 'branches/edit/' . $id : 'branches/new'))->withInput()->with('error', 'This is the branch you are working in, so it cannot be closed.');
@@ -108,6 +132,30 @@ class Branches extends Secure_Controller
         $id = (int) $this->branches->insert($data);
 
         return $this->to('branches/view/' . $id, 'Branch added. Create its connection key when you are ready to install the POS there.');
+    }
+
+    /**
+     * A shop has one main computer; the others point at it.
+     *
+     * @param array<string, string> $data
+     */
+    private function checkShop(?object $branch, array $data): ?string
+    {
+        $code = $branch->code ?? strtoupper($data['code'] ?? '');
+
+        foreach (['shop_code', 'print_code'] as $field) {
+            if ($data[$field] !== '' && ($data[$field] === $code || $this->branches->findByCode($data[$field]) === null)) {
+                return 'Choose another computer from the list.';
+            }
+        }
+        if ($data['shop_code'] === '') {
+            return null;
+        }
+        if ($this->branches->findByCode($data['shop_code'])->shop_code !== '') {
+            return 'Choose the main computer of that shop.';
+        }
+
+        return $this->branches->where('shop_code', $code)->countAllResults() > 0 ? 'Other computers share the stock of this one, so it has to stay the main computer.' : null;
     }
 
     public function show(int $id): RedirectResponse|string
@@ -165,6 +213,9 @@ class Branches extends Secure_Controller
             'waiting'   => $queue->pendingCount(),
             'failed'    => $queue->failedCount(),
             'last_beat' => $queue->lastBeat(),
+            'shop'      => (new Shop_stock($this->db))->status(),
+            'names'     => $this->names(),
+            'trouble'   => (new Mailbox($this->db))->failedCount(),
             'log'       => $this->db->table('sync_log')->where('branch_id', null)->orderBy('id', 'DESC')->limit(20)->get()->getResult(),
         ]);
     }
@@ -175,13 +226,14 @@ class Branches extends Secure_Controller
         $current = $this->settings->role();
 
         try {
-            if ($current !== Sync_settings::OFF && $role !== $current && $role !== Sync_settings::OFF) {
+            if ($current !== Sync_settings::OFF && $role !== $current && ! in_array($role, [Sync_settings::OFF, 'cancel'], true)) {
                 throw new DomainException('Disconnect first, then choose the other role.');
             }
 
             $message = match ($role) {
                 Sync_settings::HQ     => $this->becomeHeadOffice(),
                 Sync_settings::BRANCH => $this->joinHeadOffice(),
+                'cancel'              => $this->stopJoining(),
                 default               => $this->disconnect(),
             };
         } catch (Throwable $e) {
@@ -213,7 +265,125 @@ class Branches extends Secure_Controller
     {
         $this->db->table('background_jobs')->where('status', 'failed')->update(['status' => 'pending', 'attempts' => 0, 'available_at' => date('Y-m-d H:i:s')]);
 
-        return $this->to('branches/setup', 'The failed messages will be tried again.');
+        (new Mailbox($this->db))->retryFailed();
+
+        return $this->to('branches/setup', 'The failed messages were tried again.');
+    }
+
+    /**
+     * The "Test" button beside the server address.
+     */
+    public function testServer(): ResponseInterface
+    {
+        try {
+            return $this->response->setJSON(['success' => true, 'message' => Branch_sync::look((string) $this->request->getPost('address'))]);
+        } catch (DomainException $e) {
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Let new computers in without asking, for a while.
+     */
+    public function door(): RedirectResponse
+    {
+        if ($this->settings->role() !== Sync_settings::HQ) {
+            return $this->to('branches', 'New computers are let in at the server.', false);
+        }
+        $door = new Devices($this->db);
+        $door->openDoor((int) $this->request->getPost('hours'));
+
+        return $this->to('branches', $door->openUntil() > 0 ? 'New computers join by themselves until ' . date('H:i', $door->openUntil()) . '.' : 'New computers have to be approved again.');
+    }
+
+    public function answerDevice(int $id): RedirectResponse
+    {
+        if ($this->settings->role() !== Sync_settings::HQ) {
+            return $this->to('branches', 'New computers are let in at the server.', false);
+        }
+        $devices = new Devices($this->db);
+        if ($this->request->getPost('answer') !== 'approve') {
+            $devices->refuse($id);
+
+            return $this->to('branches', 'That computer was refused.');
+        }
+
+        try {
+            $place = (int) $this->request->getPost('branch_id');
+            $data  = [];
+            if ($place === 0) {
+                if (! $this->validate(['name' => 'required|max_length[120]', 'code' => 'required|regex_match[/^[A-Za-z0-9]{2,8}$/]', 'shop_code' => 'permit_empty|alpha_numeric|max_length[12]', 'print_code' => 'permit_empty|alpha_numeric|max_length[12]'], ['code' => ['regex_match' => 'The code is 2 to 8 letters or digits, for example BYO.']])) {
+                    throw new DomainException(implode(' ', $this->validator->getErrors()));
+                }
+                $data         = array_map(static fn (mixed $v): string => trim((string) $v), $this->request->getPost(['name', 'code', 'shop_code', 'print_code']));
+                $data['code'] = strtoupper($data['code']);
+                if ($this->branches->findByCode($data['code']) !== null) {
+                    throw new DomainException("The code {$data['code']} is already used by another branch.");
+                }
+                $problem = $this->checkShop(null, $data);
+                if ($problem !== null) {
+                    throw new DomainException($problem);
+                }
+            }
+            $branch = $devices->approve($id, $data, $place);
+        } catch (DomainException $e) {
+            return $this->to('branches', $e->getMessage(), false);
+        }
+
+        return $this->to('branches', "{$branch->name} is approved. It connects by itself within a few seconds.");
+    }
+
+    public function copyStock(): RedirectResponse
+    {
+        try {
+            (new Shop_stock($this->db))->copyAgain();
+        } catch (DomainException $e) {
+            return $this->to('branches/setup', $e->getMessage(), false);
+        }
+
+        return $this->to('branches/setup', 'Asked the main computer for its stock. The quantities here change as soon as it answers.');
+    }
+
+    public function webhooks(): string
+    {
+        return $this->page('webhooks', 'Webhooks', ['hooks' => (new Webhooks($this->db))->all(), 'secret' => session()->getFlashdata('webhook_secret')]);
+    }
+
+    public function addWebhook(): RedirectResponse
+    {
+        try {
+            $this->assertServer();
+            $secret = (new Webhooks($this->db))->add((string) $this->request->getPost('name'), (string) $this->request->getPost('url'), array_filter((array) $this->request->getPost('events'), is_string(...)));
+        } catch (DomainException $e) {
+            return redirect()->to(base_url('branches/webhooks'))->withInput()->with('error', $e->getMessage());
+        }
+
+        return redirect()->to(base_url('branches/webhooks'))->with('webhook_secret', $secret);
+    }
+
+    public function testWebhook(int $id): RedirectResponse
+    {
+        try {
+            $this->assertServer();
+
+            return $this->to('branches/webhooks', (new Webhooks($this->db))->test($id));
+        } catch (DomainException $e) {
+            return $this->to('branches/webhooks', $e->getMessage(), false);
+        }
+    }
+
+    public function deleteWebhook(int $id): RedirectResponse
+    {
+        (new Webhooks($this->db))->remove($id);
+
+        return $this->to('branches/webhooks', 'Webhook removed.');
+    }
+
+    private function assertServer(): void
+    {
+        if ($this->settings->role() !== Sync_settings::HQ) {
+            throw new DomainException('Webhooks are set up at the head office server.');
+        }
     }
 
     public function reports(): string
@@ -242,7 +412,7 @@ class Branches extends Secure_Controller
         return $this->page('stock', 'Stock by branch', [
             'term'     => $term,
             'low'      => $low,
-            'branches' => $this->branches->getAllOrdered(),
+            'branches' => array_values(array_filter($this->branches->getAllOrdered(), static fn (object $b): bool => $b->shop_code === '')),
             'products' => (new Branch_reports($this->db))->stock($term, $low),
         ]);
     }
@@ -279,7 +449,7 @@ class Branches extends Secure_Controller
         }
 
         return $this->page('transfer_form', 'Send stock to a branch', [
-            'targets'   => array_filter($this->branches->getAllOrdered(), static fn (object $b): bool => $b->status === 'active' && $b->code !== $self->code),
+            'targets'   => array_filter($this->branches->getAllOrdered(), static fn (object $b): bool => $b->status === 'active' && $b->shop_code === '' && $b->code !== Relay::shopOf($self)),
             'locations' => model(Stock_location::class)->get_allowed_locations('items'),
         ]);
     }
@@ -379,6 +549,7 @@ class Branches extends Secure_Controller
             $this->branches->update($self->id, ['is_hq' => 1]);
         }
         $already = $this->settings->role() === Sync_settings::HQ;
+        (new Join_request($this->db))->cancel();
         $this->settings->set(['sync_role' => Sync_settings::HQ]);
         if (! $already) {
             $tracker = new Change_tracker($this->db);
@@ -394,25 +565,51 @@ class Branches extends Secure_Controller
         $address = (string) $this->request->getPost('address');
         $key     = trim((string) $this->request->getPost('key'));
         $this->settings->set(['sync_catalogue' => $this->request->getPost('catalogue') === '1' ? '1' : '0']);
-        if ($this->settings->role() === Sync_settings::BRANCH && $key === '') {
-            $key = $this->settings->key();
-        }
-        if ($key === '') {
-            throw new DomainException('Paste the connection key from head office.');
-        }
         if ($this->db->table('branches')->where('is_hq', 1)->where('is_self', 1)->countAllResults() > 0) {
             throw new DomainException('This install was set up as head office and has branches of its own, so it cannot join another one.');
         }
+        $this->settings->set(['sync_auto' => 1]);
+        $join = new Join_request($this->db);
+        if ($key === '' && $this->settings->role() === Sync_settings::BRANCH) {
+            try {
+                (new Branch_sync($this->db))->connect($address, $this->settings->key());
+                $join->cancel();
+
+                return 'Saved. The server at the new address knows this computer.';
+            } catch (Unknown_key) {
+                // A new server: ask it to let this computer in. Until then the old one stays in use.
+            }
+        }
+        if ($key === '') {
+            Branch_sync::look($address);
+            $join->begin($address);
+            $join->work();
+
+            return $this->settings->role() === Sync_settings::BRANCH && $join->status() === null
+                ? "Connected as {$this->branches->getSelf()->name}. Sales, stock and the rest are now being sent."
+                : 'This computer made its key and showed it to the server.';
+        }
         $self = (new Branch_sync($this->db))->connect($address, $key);
+        $join->cancel();
 
         return "Connected as {$self->name}. Sales, stock and the rest are now being sent.";
     }
 
     private function disconnect(): string
     {
-        $this->settings->set(['sync_role' => Sync_settings::OFF]);
+        // Disconnected on purpose, so the desktop app does not join again by itself.
+        $this->settings->set(['sync_role' => Sync_settings::OFF, 'sync_auto' => 0]);
+        (new Join_request($this->db))->cancel();
 
         return 'Disconnected. Changes are kept and will be sent when you connect again.';
+    }
+
+    private function stopJoining(): string
+    {
+        (new Join_request($this->db))->cancel();
+        $this->settings->set(['sync_auto' => 0]);
+
+        return 'This computer stopped asking the server.';
     }
 
     /**
@@ -487,6 +684,7 @@ class Branches extends Secure_Controller
             'title'  => $title,
             'tab'    => $view,
             'role'   => $this->settings->role(),
+            'join'   => (new Join_request($this->db))->status(),
             'health' => [
                 'worker'  => $queue->isWorkerRunning(),
                 'pending' => (new Branch_sync($this->db))->pending(),

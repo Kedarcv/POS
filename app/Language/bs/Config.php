@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Podnošenje radnog naloga',
     'work_order_format'                         => 'Format radnog naloga',
+    'server' => '',
 ];

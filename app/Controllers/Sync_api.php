@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Libraries\Background_queue;
 use App\Libraries\Sync\Catalogue;
+use App\Libraries\Sync\Devices;
+use App\Libraries\Sync\File_store;
 use App\Libraries\Sync\Mirror;
+use App\Libraries\Sync\Relay;
 use App\Libraries\Sync\Sync_settings;
 use App\Libraries\Sync\Transfers;
+use App\Libraries\Webhooks;
 use App\Models\Branch;
 use CodeIgniter\HTTP\ResponseInterface;
+use DomainException;
 use Throwable;
 
 /**
@@ -59,6 +65,40 @@ class Sync_api extends BaseController
     }
 
     /**
+     * POST /api/sync/register — a computer shows the key it made and asks to be let in.
+     */
+    public function register(): ResponseInterface
+    {
+        $db = db_connect();
+        if ((new Sync_settings($db))->role() !== Sync_settings::HQ) {
+            return $this->refuse(404, 'This install is not head office.');
+        }
+        $key     = $this->request->getHeaderLine('X-Branch-Key');
+        $install = $this->request->getHeaderLine('X-Install-Id');
+        $body    = json_decode((string) $this->request->getBody(), true);
+        $ip      = $this->request->getIPAddress();
+        if (! service('throttler')->check('register' . md5($ip), 60, MINUTE)) {
+            return $this->refuse(429, 'Too many requests. Try again in a minute.');
+        }
+        if (preg_match('/^[A-Za-z0-9-]{40,120}$/', $key) !== 1 || preg_match('/^[0-9a-f-]{36}$/', $install) !== 1 || ! is_array($body)) {
+            return $this->refuse(400, 'The request could not be read.');
+        }
+        $text = static fn (string $field): string => is_string($body[$field] ?? null) ? $body[$field] : '';
+
+        try {
+            $state = (new Devices($db))->ask(hash('sha256', $key), $install, $text('name'), $text('code'), $text('app_version'), $ip);
+        } catch (DomainException $e) {
+            return $this->refuse(503, $e->getMessage());
+        } catch (Throwable $e) {
+            log_message('error', '[Branch sync] register: ' . $e->getMessage());
+
+            return $this->refuse(500, 'The server could not register this computer.');
+        }
+
+        return $this->response->setJSON(['ok' => true, 'state' => $state]);
+    }
+
+    /**
      * GET /api/sync/catalogue?after=0
      */
     public function catalogue(): ResponseInterface
@@ -71,12 +111,74 @@ class Sync_api extends BaseController
         return $this->response->setJSON(['ok' => true, 'items' => (new Catalogue(db_connect()))->page((int) $this->request->getGet('after'))]);
     }
 
+    /**
+     * GET /api/sync/health — for an uptime monitor. Says nothing about the business.
+     */
+    public function health(): ResponseInterface
+    {
+        $db     = db_connect();
+        $server = (new Sync_settings($db))->role() === Sync_settings::HQ;
+        $worker = (new Background_queue($db))->isWorkerRunning();
+
+        return $this->response->setStatusCode($server && $worker ? 200 : 503)->setJSON(['ok' => $server && $worker, 'server' => $server, 'worker' => $worker]);
+    }
+
+    /**
+     * POST /api/sync/file?to=&sha=&size=&offset= — one piece of a design file, for another computer
+     */
+    public function putFile(): ResponseInterface
+    {
+        $branch = $this->authenticate();
+        if ($branch instanceof ResponseInterface) {
+            return $branch;
+        }
+        $to = model(Branch::class)->findByCode((string) $this->request->getGet('to'));
+        if ($to === null || $to->status !== 'active' || $to->id === $branch->id) {
+            return $this->refuse(400, 'There is no such computer to send the file to.');
+        }
+
+        try {
+            $result = (new File_store(db_connect()))->append(
+                (int) $to->id,
+                (string) $this->request->getGet('sha'),
+                (int) $this->request->getGet('size'),
+                (int) $this->request->getGet('offset'),
+                (string) $this->request->getBody(),
+            );
+        } catch (DomainException $e) {
+            return $this->refuse(400, $e->getMessage());
+        }
+
+        return $this->response->setJSON(['ok' => true] + $result);
+    }
+
+    /**
+     * GET /api/sync/file?sha=&offset= — the next piece of a file meant for this computer
+     */
+    public function getFile(): ResponseInterface
+    {
+        $branch = $this->authenticate();
+        if ($branch instanceof ResponseInterface) {
+            return $branch;
+        }
+        $bytes = (new File_store(db_connect()))->read((int) $branch->id, (string) $this->request->getGet('sha'), (int) $this->request->getGet('offset'));
+        if ($bytes === null) {
+            return $this->refuse(404, 'The file has not arrived yet.');
+        }
+
+        return $this->response->setContentType('application/octet-stream')->setHeader('X-Content-Type-Options', 'nosniff')->setBody($bytes);
+    }
+
     private function process(object $branch, array $body): array
     {
-        $db       = db_connect();
-        $start    = hrtime(true);
-        $now      = date('Y-m-d H:i:s');
+        $db    = db_connect();
+        $start = hrtime(true);
+        $now   = date('Y-m-d H:i:s');
+        if ($branch->joined_at === null) {
+            model(Branch::class)->update($branch->id, ['joined_at' => $now]);
+        }
         $mirror   = new Mirror($db);
+        $relay    = new Relay($db);
         $rejected = [];
 
         foreach (array_values($body['records']) as $i => $record) {
@@ -97,8 +199,8 @@ class Sync_api extends BaseController
             }
 
             try {
-                if ($this->mayReport($branch, $transfer, $transfers)) {
-                    $transfers->apply($transfer, (string) $self?->code);
+                if ($this->mayReport($branch, $transfer, $transfers) && $transfers->apply($transfer, (string) $self?->code)) {
+                    (new Webhooks($db))->emit('transfer', (string) $transfer['status'], (int) $branch->id, ['items' => json_decode((string) $transfer['items'], true)] + $transfer);
                 }
                 $accepted[$transfer['uuid']] = (int) $transfer['revision'];
             } catch (Throwable $e) {
@@ -106,6 +208,9 @@ class Sync_api extends BaseController
                 log_message('error', "[Branch sync] transfer {$transfer['uuid']} from {$branch->code}: " . $e->getMessage());
             }
         }
+
+        $relay->confirm((int) $branch->id, is_array($body['received'] ?? null) ? $body['received'] : []);
+        $messagesAccepted = $relay->accept($branch, is_array($body['messages'] ?? null) ? $body['messages'] : []);
 
         model(Branch::class)->update($branch->id, [
             'last_batch'      => (int) $body['batch'], 'last_seen_at' => $now, 'last_sync_at' => $now,
@@ -123,11 +228,13 @@ class Sync_api extends BaseController
         $since = strtotime((string) ($body['transfers_since'] ?? '')) ?: 0;
 
         return [
-            'ok'        => true, 'code' => $branch->code, 'time' => $now, 'rejected' => (object) $rejected, 'transfers_accepted' => (object) $accepted,
-            'transfers' => $transfers->changedFor($branch->code, date('Y-m-d H:i:s', max(0, $since - 120))),
-            'branches'  => array_map(static fn (object $b): array => [
-                'code'    => $b->code, 'name' => $b->name, 'address' => $b->address, 'city' => $b->city, 'phone' => $b->phone, 'email' => $b->email,
-                'manager' => $b->manager, 'opening_hours' => $b->opening_hours, 'status' => $b->status, 'is_hq' => (int) $b->is_hq,
+            'messages_accepted' => $messagesAccepted, 'messages' => $relay->waiting((int) $branch->id),
+            'ok'                => true, 'server' => (new Sync_settings($db))->installId(), 'code' => $branch->code, 'time' => $now, 'rejected' => (object) $rejected, 'transfers_accepted' => (object) $accepted,
+            'transfers'         => $transfers->changedFor($branch->code, date('Y-m-d H:i:s', max(0, $since - 120))),
+            'branches'          => array_map(static fn (object $b): array => [
+                'code'      => $b->code, 'name' => $b->name, 'address' => $b->address, 'city' => $b->city, 'phone' => $b->phone, 'email' => $b->email,
+                'manager'   => $b->manager, 'opening_hours' => $b->opening_hours, 'status' => $b->status, 'is_hq' => (int) $b->is_hq,
+                'shop_code' => $b->shop_code, 'print_code' => $b->print_code,
             ], model(Branch::class)->getAllOrdered()),
             'catalogue' => (new Catalogue($db))->fingerprint(),
         ];

@@ -98,8 +98,8 @@ use Config\OSPOS;
                 File Permissions:<br>
                 &#187; [writable/logs:]
                 <?php $logs = WRITEPATH . 'logs/';
-                $uploads = FCPATH. 'uploads/';
-                $images = FCPATH. 'uploads/item_pics/';
+                $uploads = PUBLIC_DATA . 'uploads/';
+                $images = PUBLIC_DATA . 'uploads/item_pics/';
                 $importCustomers = WRITEPATH . '/uploads/importCustomers.csv';    // TODO: This variable does not follow naming conventions for the project.
 
                 // fileperms() throws on a path that doesn't exist (e.g. importCustomers.csv

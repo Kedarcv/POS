@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'İş Emri Aktif',
     'work_order_format'                         => 'İş Emri Biçimi',
+    'server' => '',
 ];

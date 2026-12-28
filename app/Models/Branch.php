@@ -20,7 +20,7 @@ class Branch extends Model
     protected $useTimestamps = true;
     protected $allowedFields = [
         'code', 'name', 'address', 'city', 'phone', 'email', 'manager', 'opening_hours', 'notes', 'status',
-        'is_self', 'is_hq', 'api_key_hash', 'api_key_issued_at', 'install_id', 'last_batch', 'pending_records', 'app_version',
+        'is_self', 'is_hq', 'shop_code', 'print_code', 'joined_at', 'api_key_hash', 'api_key_issued_at', 'install_id', 'last_batch', 'pending_records', 'app_version',
         'last_seen_at', 'last_sync_at',
     ];
 

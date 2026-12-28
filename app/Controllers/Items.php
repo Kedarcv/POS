@@ -811,7 +811,7 @@ class Items extends Secure_Controller
             'file_ext'  => $file->guessExtension(),
         ];
 
-        $file->move(FCPATH . 'uploads/item_pics/', $file_info['raw_name'] . '.' . $file_info['file_ext'], true);
+        $file->move(PUBLIC_DATA . 'uploads/item_pics/', $file_info['raw_name'] . '.' . $file_info['file_ext'], true);
 
         return $file_info;
     }
@@ -1350,7 +1350,7 @@ class Items extends Secure_Controller
         if (! empty($filename)) {
             $ext = pathinfo($item->pic_filename, PATHINFO_EXTENSION);
             if (empty($ext)) {
-                $images = glob(FCPATH . "uploads/item_pics/{$item->pic_filename}.*");
+                $images = glob(PUBLIC_DATA . "uploads/item_pics/{$item->pic_filename}.*");
                 if (count($images) > 0) {
                     $new_pic_filename = pathinfo($images[0], PATHINFO_BASENAME);
                     $item_data        = ['pic_filename' => $new_pic_filename];

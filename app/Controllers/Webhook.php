@@ -6,7 +6,11 @@ namespace App\Controllers;
 
 use App\Libraries\BeamlinkSync;
 use App\Libraries\Print_shop;
+use App\Libraries\Sync\Job_links;
+use App\Libraries\Sync\Relay;
+use App\Libraries\Sync\Sync_settings;
 use App\Libraries\Till_payments;
+use App\Models\Branch;
 use App\Models\Externalpayment;
 use App\Models\Printjob;
 use App\Models\Sale;
@@ -637,6 +641,9 @@ class Webhook extends BaseController
                     (new Till_payments())->refreshEcocash($data[$key]);
                     break;
                 }
+                if ($this->askBranches($data[$key] ?? null)) {
+                    break;
+                }
             }
             $this->forwardToBeamLink($data, 'ecocash');
 
@@ -791,6 +798,23 @@ class Webhook extends BaseController
      */
 
     /**
+     * EcoCash can only reach the server, but the payment was started at one of
+     * the tills. Tell the tills to look again; whichever knows it asks EcoCash.
+     */
+    private function askBranches(mixed $reference): bool
+    {
+        $db = db_connect();
+        if (! is_string($reference) || preg_match('/^[A-Za-z0-9_-]{8,64}$/', $reference) !== 1 || (new Sync_settings($db))->role() !== Sync_settings::HQ
+            || ! service('throttler')->check('askbranches' . md5($this->request->getIPAddress()), 60, MINUTE)) {
+            return false;
+        }
+        $branches = array_filter(model(Branch::class)->getAllOrdered(), static fn (object $b): bool => $b->status === 'active' && ! $b->is_self && $b->install_id !== null);
+        (new Relay($db))->push(Sync_settings::uuid(), 'HQ', array_values(array_map(static fn (object $b): int => (int) $b->id, $branches)), 'payment.check', ['reference' => $reference]);
+
+        return true;
+    }
+
+    /**
      * Forward a payment/print event to BeamLink ERP.
      */
     private function forwardToBeamLink(array $payload, string $source): void
@@ -917,6 +941,7 @@ class Webhook extends BaseController
             'status'          => 'pending',
         ]);
 
+        (new Job_links(db_connect()))->link((int) $newJobId);
         log_message('info', '[BeamLink] New print job created: ' . $jobNumber . ' (ref: ' . $externalRef . ')');
 
         // Create notification for all employees

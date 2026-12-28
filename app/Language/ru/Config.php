@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Поддержка рабочих заказов',
     'work_order_format'                         => 'Формат рабочих заказов',
+    'server' => '',
 ];

@@ -33,7 +33,8 @@ class Snapshot
                 $id,
                 static fn (array $r): array => [$r['date'], trim($r['category_name'] . ': ' . $r['description'], ': '), $r['payment_type'], $r['amount'], (int) $r['deleted']],
             ),
-            'print_job' => $this->document(
+            // The copy a print shop works from is reported by the computer that took the job.
+            'print_job' => (int) ($this->row('SELECT COUNT(*) AS n FROM {print_job_links} WHERE print_job_id = ? AND is_origin = 0', [$id])['n'] ?? 0) > 0 ? null : $this->document(
                 "SELECT j.*, TRIM(CONCAT(p.first_name, ' ', p.last_name)) AS customer FROM {print_jobs} j LEFT JOIN {people} p ON p.person_id = j.customer_id WHERE j.id = ?",
                 $id,
                 static fn (array $r): array => [$r['created_at'], $r['job_number'] . ' ' . $r['quantity'] . ' x ' . $r['job_type'], $r['status'], $r['total_cost'], 0],
@@ -48,7 +49,7 @@ class Snapshot
                 $id,
                 static fn (array $r): array => [$r['close_date'] ?? $r['open_date'], 'Cash-up ' . $r['employee'], $r['close_date'] === null ? 'open' : 'closed', $r['closed_amount_total'], (int) $r['deleted']],
             ),
-            'movement' => $this->document(
+            'movement' => $this->movement(
                 "SELECT m.*, i.name AS item_name, i.item_number, l.location_name, TRIM(CONCAT(p.first_name, ' ', p.last_name)) AS employee FROM {inventory} m
                  LEFT JOIN {items} i ON i.item_id = m.trans_items LEFT JOIN {stock_locations} l ON l.location_id = m.trans_location
                  LEFT JOIN {people} p ON p.person_id = m.trans_user WHERE m.trans_id = ?",
@@ -63,6 +64,20 @@ class Snapshot
             ),
             default => null,
         };
+    }
+
+    /**
+     * Movements that came from another computer of this shop are reported by that one.
+     */
+    private function movement(string $sql, int $id, callable $summary): ?array
+    {
+        $row = $this->row($sql, [$id]);
+        if ($row === null || $row['remote_code'] !== null) {
+            return null;
+        }
+        $move = (new Shop_stock($this->db))->describe($row);
+
+        return $this->asDocument($summary($row), $row) + ($move === null ? [] : ['move' => $move]);
     }
 
     private function sale(int $id): ?array

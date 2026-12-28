@@ -1,9 +1,12 @@
-# Head office server for shops with branches: the POS, its database, the
-# background worker, and HTTPS. See INSTALL.md, "Branches and head office".
+# The server every shop computer talks to: the POS, its database, the worker
+# that passes everything on, nightly backups, and HTTPS. See INSTALL.md,
+# "Branches and head office".
 #
 #   docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build
 #
-# hq.env holds HQ_DOMAIN, DB_PASSWORD, DB_ROOT_PASSWORD and ENCRYPTION_KEY.
+# hq.env holds HQ_DOMAIN, HQ_NAME, ADMIN_PASSWORD, DB_PASSWORD,
+# DB_ROOT_PASSWORD, ENCRYPTION_KEY, GATE_HASH and, for an IP address instead
+# of a domain, HQ_CERTIFICATE=shortlived.
 # Keep it out of version control.
 
 name: beamlink-hq
@@ -50,27 +53,83 @@ services:
         build:
             context: .
             target: ospos
+        configs:
+            - source: visitor_address
+              target: /etc/apache2/conf-enabled/visitor-address.conf
 
     # Migrates first, then keeps the combined reports up to date. It stops
     # itself every hour and Docker starts it again.
     worker:
         <<: *pos
         user: www-data
-        command: sh -c "php spark migrate --all && exec php spark sync:worker"
+        environment:
+            <<: *pos-env
+            HQ_NAME: ${HQ_NAME:-Head office}
+            HQ_CODE: ${HQ_CODE:-HQ}
+            ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in hq.env}
+        command: sh -c "php spark migrate --all && php spark server:setup && exec php spark sync:worker"
+
+    # A full copy of the database every night, the last 14 kept.
+    backup:
+        image: mariadb:10.11
+        restart: always
+        depends_on:
+            db:
+                condition: service_healthy
+        volumes:
+            - backups:/backups
+            - uploads:/uploads:ro
+        environment:
+            MYSQL_PWD: ${DB_ROOT_PASSWORD}
+        entrypoint:
+            - bash
+            - -c
+            - |
+                set -o pipefail
+                sleep 180 # the first start is still making the tables
+                while true; do
+                    file=/backups/pos-$$(date +%F-%H%M).sql.gz
+                    if mariadb-dump -h db -u root --single-transaction --routines --triggers --ignore-table-data=ospos.ospos_sync_file_pieces ospos | gzip > $$file.part; then
+                        mv $$file.part $$file
+                        echo "Saved $$file"
+                        ls -1t /backups/pos-*.sql.gz | tail -n +15 | xargs -r rm --
+                        tar -czf /backups/uploads.tar.gz.part -C / uploads && mv /backups/uploads.tar.gz.part /backups/uploads.tar.gz
+                    else
+                        rm -f $$file.part
+                        echo "The backup failed, trying again in an hour" >&2
+                        sleep 3600
+                        continue
+                    fi
+                    sleep 86400
+                done
 
     https:
         image: caddy:2-alpine
         restart: always
         depends_on: [pos]
-        command: caddy reverse-proxy --from ${HQ_DOMAIN} --to pos:80
+        environment:
+            HQ_DOMAIN: ${HQ_DOMAIN}
+            HQ_CERTIFICATE: ${HQ_CERTIFICATE:-classic}
+            GATE_HASH: ${GATE_HASH:?set GATE_HASH in hq.env}
         ports:
             - "80:80"
             - "443:443"
         volumes:
+            - ./docker/server.Caddyfile:/etc/caddy/Caddyfile:ro
+            - ${UPDATES_DIR:-./updates}:/updates:ro
             - certificates:/data
+
+# Requests come through the https service. Without this every visitor has its
+# address, and one person guessing passwords would lock everybody out.
+configs:
+    visitor_address:
+        content: |
+            RemoteIPHeader X-Forwarded-For
+            RemoteIPInternalProxy 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
 
 volumes:
     database:
     uploads:
     writable:
+    backups:
     certificates:

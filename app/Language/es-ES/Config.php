@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => 'Marcado al por mayor',
     'work_order_enable'                         => 'Soporte Ordenes de Trabajo',
     'work_order_format'                         => 'Formato Ordenes de trabajo',
+    'server' => '',
 ];

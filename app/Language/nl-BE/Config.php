@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Werk Order Ondersteuning',
     'work_order_format'                         => 'Werk Order Formaat',
+    'server' => '',
 ];

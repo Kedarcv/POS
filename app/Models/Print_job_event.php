@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Libraries\Sync\Job_links;
+use App\Libraries\Sync\Sync_settings;
 use CodeIgniter\Database\BaseBuilder;
 use CodeIgniter\Model;
 
@@ -17,7 +19,7 @@ class Print_job_event extends Model
     protected $returnType    = 'object';
     protected $useTimestamps = false;
     protected $allowedFields = [
-        'print_job_id', 'job_number', 'event', 'from_status', 'to_status', 'note', 'person_id', 'created_at',
+        'print_job_id', 'job_number', 'event', 'from_status', 'to_status', 'note', 'person_id', 'created_at', 'uuid', 'person_name',
     ];
 
     public function record(object $job, string $event, ?int $personId, ?string $from = null, ?string $to = null, string $note = ''): void
@@ -31,7 +33,10 @@ class Print_job_event extends Model
             'note'         => $note === '' ? null : mb_substr($note, 0, 500),
             'person_id'    => $personId,
             'created_at'   => date('Y-m-d H:i:s'),
+            'uuid'         => Sync_settings::uuid(),
         ]);
+        // If another computer works on this job too, it has to hear about it.
+        (new Job_links($this->db))->touch((int) $job->id);
     }
 
     /**
@@ -64,7 +69,7 @@ class Print_job_event extends Model
     private function withPeople(): BaseBuilder
     {
         return $this->db->table('print_job_events AS e')
-            ->select("e.*, CONCAT(people.first_name, ' ', people.last_name) AS person_name")
+            ->select("e.*, COALESCE(CONCAT(people.first_name, ' ', people.last_name), e.person_name) AS person_name")
             ->join('people AS people', 'people.person_id = e.person_id', 'left');
     }
 }

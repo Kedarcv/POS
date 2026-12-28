@@ -97,13 +97,14 @@
     });
 
     if ($('#incoming_jobs').length) {
-        var known = $('.accept-job').map(function () { return $(this).data('id'); }).get().join();
+        var known = null;
         setInterval(function () {
             if ($('.modal.in').length || document.hidden) { return; }
             $.getJSON('<?= base_url('printjobs/incoming') ?>').done(function (data) {
-                if (data.ids.join() !== known) { window.location.reload(); }
+                if (known !== null && data.stamp !== known) { window.location.reload(); }
+                known = data.stamp;
             });
-        }, 10000);
+        }, 5000);
     }
 })(jQuery);
 </script>

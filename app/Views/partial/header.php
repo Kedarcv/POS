@@ -131,7 +131,7 @@ $request = Services::request();
                         <div id="notification-list"></div>
                         <div id="notification-empty" style="padding:20px;text-align:center;color:#999;">No new notifications</div>
                     </div>
-                    <?= anchor("home/changePassword/$user_info->person_id", "$user_info->first_name $user_info->last_name", ['class' => 'modal-dlg', 'data-btn-submit' => lang('Common.submit'), 'title' => lang('Employees.change_password')]) ?>
+                    <?= anchor("home/changePassword/$user_info->person_id", "$user_info->first_name $user_info->last_name", ['title' => 'Your profile and password']) ?>
                     <span>&nbsp;|&nbsp;</span>
                     <?= anchor('home/logout', lang('Login.logout')) ?>
                 </div>
@@ -182,9 +182,13 @@ $request = Services::request();
 
                 <div class="navbar-collapse collapse">
                     <ul class="nav navbar-nav navbar-right">
-                        <?php $current_page = $request->getUri()->getSegment(1); ?>
+                        <?php
+                        $current_page = $request->getUri()->getSegment(1);
+                        $current_sub  = $current_page . '/' . $request->getUri()->getSegment(2);
+                        $has_sub_page = in_array($current_sub, array_merge(...array_column($menu ?? [], 'items')), true);
+                        ?>
                         <?php foreach ($menu ?? [] as $group): ?>
-                            <?php $is_open = in_array($current_page, $group['items'], true); ?>
+                            <?php $is_open = in_array($has_sub_page ? $current_sub : $current_page, $group['items'], true); ?>
                             <?php if (count($group['items']) === 1): ?>
                                 <li class="<?= $is_open ? 'active' : '' ?>">
                                     <a href="<?= base_url($group['items'][0]) ?>" class="menu-icon">

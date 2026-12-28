@@ -2362,7 +2362,7 @@ class Sales extends Secure_Controller
             'title'    => (new Print_shop())->describe($job),
             'customer' => trim((string) $job->customer_name),
             'status'   => $job->status,
-            'label'    => $job->accepted_at === null && $job->status === 'pending' ? lang('Sales.print_waiting') : Print_shop::LABELS[$job->status] ?? $job->status,
+            'label'    => $job->undelivered ? lang('Sales.print_not_delivered') : ($job->accepted_at === null && $job->status === 'pending' ? lang('Sales.print_waiting') : Print_shop::LABELS[$job->status] ?? $job->status),
             'stage'    => $job->status === 'ready' ? 'ready' : ($job->accepted_at === null && $job->status === 'pending' ? 'sent' : 'working'),
             'urgent'   => $job->priority === 'urgent',
             'late'     => $job->deadline !== null && $job->deadline < date('Y-m-d H:i:s') && $job->status !== 'ready',

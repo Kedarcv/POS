@@ -243,6 +243,7 @@ return [
     'print_deadline_invalid' => '',
     'print_job_sent' => '',
     'print_waiting' => '',
+    'print_not_delivered' => '',
     'send_to_printing' => '',
     'print_queue' => '',
     'print_details' => '',

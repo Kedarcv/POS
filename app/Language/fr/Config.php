@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Support de commande de travail',
     'work_order_format'                         => 'Format de bon de travail',
+    'server' => '',
 ];

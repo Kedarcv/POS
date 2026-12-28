@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Arbetsorderstöd',
     'work_order_format'                         => 'Arbetsorderformat',
+    'server' => '',
 ];

@@ -331,4 +331,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Dukungan Work Order',
     'work_order_format'                         => 'Format Work Order',
+    'server' => '',
 ];

@@ -74,7 +74,8 @@ class Filters extends BaseFilters
         'before' => [
             'honeypot',
             'csrf' => ['except' => 'login|migrate|webhook/*|notifications/*|api/sync/*'],
-            'invalidchars',
+            // Design files are raw bytes; Sync_api checks them itself.
+            'invalidchars' => ['except' => 'api/sync/file'],
         ],
         'after' => [
             'toolbar',

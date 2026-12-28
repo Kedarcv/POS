@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'تفعيل طلبات العمل',
     'work_order_format'                         => 'شكل طلبات العمل',
+    'server' => '',
 ];

@@ -18,6 +18,19 @@
         <?= form_close() ?>
 
         <hr>
+        <h4>Bring in the old till's customers and laybys</h4>
+        <p>
+            From the same export, choose <strong>debtors.csv</strong>, <strong>invoice.csv</strong> and <strong>invtrans.csv</strong>.
+            You see what will happen first. You can load a newer export later: laybys paid on here are left alone.
+        </p>
+        <?= form_open_multipart('admin_data/checkAccounts', ['class' => 'form-inline']) ?>
+        <label for="debtors_csv">debtors.csv</label> <input id="debtors_csv" type="file" name="debtors" accept=".csv" style="display: inline-block;" required>
+        <label for="invoice_csv">invoice.csv</label> <input id="invoice_csv" type="file" name="invoices" accept=".csv" style="display: inline-block;" required>
+        <label for="invtrans_csv">invtrans.csv</label> <input id="invtrans_csv" type="file" name="lines" accept=".csv" style="display: inline-block;" required>
+        <button class="btn btn-primary" type="submit">Check the files</button>
+        <?= form_close() ?>
+
+        <hr>
         <?= form_open_multipart('admin_data/import', ['class' => 'form-inline']) ?>
         <label for="stock_file">Import stock Excel file</label>
         <input id="stock_file" type="file" name="stock_file" accept=".xls,.xlsx" required>

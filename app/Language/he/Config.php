@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'תמיכה בהזמנת עבודה',
     'work_order_format'                         => 'פורמט הזמנת עבודה',
+    'server' => '',
 ];

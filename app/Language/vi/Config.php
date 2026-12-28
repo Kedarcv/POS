@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'Hỗ trợ giao việc',
     'work_order_format'                         => 'Định dạng giấy giao việc',
+    'server' => '',
 ];

@@ -43,12 +43,16 @@ $type_labels = [
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;"><i class="glyphicon glyphicon-user"></i> <?= esc($title) ?></h3>
+            <?php if (! $is_print_operator): ?>
             <div>
                 <a href="<?= base_url('printjobs/performance') ?>" class="btn btn-default btn-sm"><i class="glyphicon glyphicon-stats"></i> Performance</a>
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-th-large"></i> All Jobs (Kanban)
                 </a>
             </div>
+            <?php else: ?>
+            <a href="<?= base_url('printjobs/mine') ?>" class="btn btn-success"><i class="glyphicon glyphicon-plus"></i> <?= lang('Printjobs.new_job') ?></a>
+            <?php endif; ?>
         </div>
         <p class="text-muted" style="margin-top: 4px;">Jobs assigned to you, waiting to be worked — soonest deadline first.</p>
     </div>
@@ -83,6 +87,9 @@ $type_labels = [
                             <?php endif; ?>
                         </div>
                         <?= view('printjobs/difficulty_badge', ['job' => $job]) ?>
+                        <?php if ($job->accepted_at !== null && ! in_array($job->status, \App\Models\Printjob::FINISHED_STATUSES, true)): ?>
+                            <button type="button" class="btn btn-xs btn-default score-job" data-id="<?= (int) $job->id ?>"><?= $job->difficulty === null ? 'How hard is it?' : 'Change score' ?></button>
+                        <?php endif; ?>
                         <?php if (!empty($job->notes)): ?>
                             <div style="font-size: 85%; color: #777; margin-bottom: 6px;">
                                 <?= esc(mb_strimwidth($job->notes, 0, 90, '…')) ?>

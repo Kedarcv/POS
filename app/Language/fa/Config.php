@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'پشتیبانی سفارش کار',
     'work_order_format'                         => 'قالب سفارش کار',
+    'server' => '',
 ];

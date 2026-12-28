@@ -11,9 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-install mysqli bcmath intl gd \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
-    && a2enmod rewrite
+    && a2enmod rewrite remoteip
 
 RUN echo "date.timezone = \"\${PHP_TIMEZONE}\"" > /usr/local/etc/php/conf.d/timezone.ini
+RUN printf "upload_max_filesize = 32M\npost_max_size = 40M\n" > /usr/local/etc/php/conf.d/uploads.ini
 
 WORKDIR /app
 COPY --chown=www-data:www-data . /app

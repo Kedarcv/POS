@@ -28,6 +28,9 @@ class Shop_features
         'settings'  => ['employees', 'leave', 'config', 'admin_data'],
     ];
 
+    private const PRINT_SHOP = [
+        'printjobs' => 'printjobs', 'printjobs/myjobs' => 'employees', 'printjobs/history' => 'office', 'printjobs/performance' => 'reports', 'printjobs/materials' => 'items',
+    ];
     private const ICONS = [
         'printing' => 'printjobs',
         'stock'    => 'items',
@@ -103,6 +106,16 @@ class Shop_features
     }
 
     /**
+     * Someone who only works in the print shop: no till, no office pages.
+     *
+     * @param list<string> $allowed Pages this person may open
+     */
+    public static function isPrintOperator(array $allowed): bool
+    {
+        return in_array('printjobs', $allowed, true) && array_intersect(['sales', 'reports', 'employees', 'config'], $allowed) === [];
+    }
+
+    /**
      * Labels are language keys: this runs before the shop's language is set.
      *
      * @param list<string> $allowed Pages this person may open
@@ -119,6 +132,14 @@ class Shop_features
         $groups['settings'] = [...$groups['settings'], ...array_diff($allowed, $known)];
 
         $menu = [];
+
+        if (self::isPrintOperator($allowed)) {
+            // Their whole day is the print shop, so its pages are the menu.
+            foreach (self::PRINT_SHOP as $page => $icon) {
+                $menu[] = ['key' => $page, 'label' => 'Module.' . str_replace('printjobs/', 'print_', $page === 'printjobs' ? 'print_queue' : $page), 'icon' => $icon, 'items' => [$page]];
+            }
+            $groups['printing'] = ['machines'];
+        }
 
         foreach ($groups as $key => $pages) {
             $items = array_values(array_intersect($pages, $allowed));

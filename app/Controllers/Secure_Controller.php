@@ -28,6 +28,7 @@ class Secure_Controller extends BaseController
     protected Employee $employee;
     protected Module $module;
     protected Session $session;
+    protected bool $isPrintOperator = false;
 
     /**
      * @param string $module_id
@@ -60,7 +61,9 @@ class Secure_Controller extends BaseController
             $this->session->set('menu_group', $menu_group);
         }
 
-        $this->global_view_data = ['menu' => Shop_features::menu($this->module->get_allowed_module_ids((int) $logged_in_employee_info->person_id))];
+        $allowed = $this->module->get_allowed_module_ids((int) $logged_in_employee_info->person_id);
+        $this->isPrintOperator = Shop_features::isPrintOperator($allowed);
+        $this->global_view_data = ['menu' => Shop_features::menu($allowed), 'is_print_operator' => $this->isPrintOperator];
 
         $this->global_view_data += [
             'user_info'       => $logged_in_employee_info,

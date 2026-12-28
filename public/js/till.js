@@ -328,7 +328,7 @@
 
         if ($badges.length) {
             load();
-            setInterval(() => { if (!document.hidden) { load(); } }, 15000);
+            setInterval(() => { if (!document.hidden) { load(); } }, 5000);
             if (/[?&]print_queue=1/.test(window.location.search)) {
                 $('#print_queue_modal').modal('show');
             }

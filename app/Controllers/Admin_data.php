@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Commands\ImportStock;
+use App\Libraries\Old_till_accounts;
 use App\Libraries\Stock_replacement;
 use App\Libraries\Sync\Sync_settings;
+use App\Models\Branch;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
 use CodeIgniter\HTTP\ResponseInterface;
 use Config\Database;
 use Throwable;
@@ -18,7 +21,7 @@ class Admin_data extends Secure_Controller
         parent::__construct('admin_data', null, 'home');
 
         if (! $this->employee->isAdmin((int) $this->employee->get_logged_in_employee_info()->person_id)) {
-            throw new \CodeIgniter\HTTP\Exceptions\RedirectException('no_access/admin_data');
+            throw new RedirectException('no_access/admin_data');
         }
     }
 
@@ -33,6 +36,7 @@ class Admin_data extends Secure_Controller
     public function postCheckStock(): ResponseInterface|string
     {
         $paths = [];
+
         foreach (['stock' => 'stock.csv', 'groups' => 'sgroup.csv'] as $field => $name) {
             $file = $this->request->getFile($field);
             if ($file === null || ! $file->isValid() || $file->getSize() > 20_000_000) {
@@ -86,6 +90,68 @@ class Admin_data extends Secure_Controller
             . "The stock from before was saved in {$result['backup']}.");
     }
 
+    /**
+     * Reads the old till's customers and laybys and shows what loading them would do.
+     */
+    public function postCheckAccounts(): ResponseInterface|string
+    {
+        $paths = [];
+
+        foreach (['debtors' => 'debtors.csv', 'invoices' => 'invoice.csv', 'lines' => 'invtrans.csv'] as $field => $name) {
+            $file = $this->request->getFile($field);
+            if ($file === null || ! $file->isValid()) {
+                return redirect()->to(base_url('admin_data'))->with('error', "Choose the old till's {$name}." . ($file === null || $file->getError() === UPLOAD_ERR_NO_FILE ? '' : ' ' . $file->getErrorString()));
+            }
+            $paths[] = $file->getTempName();
+        }
+
+        try {
+            $data = (new Old_till_accounts())->read(...$paths);
+        } catch (Throwable $e) {
+            return redirect()->to(base_url('admin_data'))->with('error', $e->getMessage() . ' Nothing was changed.');
+        }
+        file_put_contents($this->checkedAccounts(), json_encode($data, JSON_THROW_ON_ERROR), LOCK_EX);
+        chmod($this->checkedAccounts(), 0600);
+
+        return view('admin_data/check_accounts', $data);
+    }
+
+    public function postLoadAccounts(): ResponseInterface
+    {
+        $back = redirect()->to(base_url('admin_data'));
+        $due  = (string) $this->request->getPost('due');
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $due, $m) !== 1 || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return $back->with('error', 'Choose the date the balances are due. Nothing was changed.');
+        }
+        $path = $this->checkedAccounts();
+        if (! is_file($path) || filemtime($path) < time() - 3600) {
+            return $back->with('error', 'Choose the files again. Nothing was changed.');
+        }
+
+        try {
+            $result = (new Old_till_accounts())->load(
+                json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR),
+                $due,
+                $this->request->getPost('accounts') !== null,
+                (int) $this->employee->get_logged_in_employee_info()->person_id,
+            );
+        } catch (Throwable $e) {
+            log_message('error', '[Old till accounts] ' . $e->getMessage());
+
+            return $back->with('error', 'They could not be loaded: ' . $e->getMessage() . ' Nothing was changed.');
+        }
+        unlink($path);
+
+        return $back->with('success', "{$result['customers']} customers, {$result['laybys']} laybys and {$result['accounts']} unpaid accounts loaded."
+            . ($result['kept'] > 0 ? " {$result['kept']} were left as they are, because they were paid on or cancelled in this POS." : '')
+            . ($result['settled'] > 0 ? " {$result['settled']} are finished in the old till and are now marked paid." : ''));
+    }
+
+    private function checkedAccounts(): string
+    {
+        return WRITEPATH . 'cache/accounts-to-load-' . (int) $this->employee->get_logged_in_employee_info()->person_id . '.json';
+    }
+
     private function checkedStock(): string
     {
         return WRITEPATH . 'cache/stock-to-load-' . (int) $this->employee->get_logged_in_employee_info()->person_id . '.json';
@@ -127,7 +193,7 @@ class Admin_data extends Secure_Controller
         $db = Database::connect();
         // Head office keeps every branch's records by their local number. After
         // a clear those numbers start again and would overwrite the old sales.
-        if ((new Sync_settings($db))->get('sync_install_id') !== '' || (new Sync_settings($db))->role() !== Sync_settings::OFF) {
+        if ((new Sync_settings($db))->get('sync_last_batch') !== '' || model(Branch::class)->getSelf() !== null || (new Sync_settings($db))->role() !== Sync_settings::OFF) {
             return redirect()->to(base_url('admin_data'))->with('error', 'This install is part of the branch network, so its data cannot be cleared.');
         }
 
@@ -153,6 +219,7 @@ class Admin_data extends Secure_Controller
 
         $db->transStart();
         $db->query('SET FOREIGN_KEY_CHECKS=0');
+
         foreach ($tables as $table) {
             if ($db->tableExists($table)) {
                 $db->table($table)->truncate();

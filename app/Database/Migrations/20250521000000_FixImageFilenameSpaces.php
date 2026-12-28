@@ -32,15 +32,15 @@ class FixImageFilenameSpaces extends Migration
             $new_filename = $sanitized_name . '.' . $ext;
             
             // Rename the file on the filesystem
-            $old_path = FCPATH . 'uploads/item_pics/' . $old_filename;
-            $new_path = FCPATH . 'uploads/item_pics/' . $new_filename;
+            $old_path = PUBLIC_DATA . 'uploads/item_pics/' . $old_filename;
+            $new_path = PUBLIC_DATA . 'uploads/item_pics/' . $new_filename;
             
             if (file_exists($old_path)) {
                 // Rename the original file
                 if (rename($old_path, $new_path)) {
                     // Check if thumbnail exists and rename it too
-                    $old_thumb = FCPATH . 'uploads/item_pics/' . $base_name . '_thumb.' . $ext;
-                    $new_thumb = FCPATH . 'uploads/item_pics/' . $sanitized_name . '_thumb.' . $ext;
+                    $old_thumb = PUBLIC_DATA . 'uploads/item_pics/' . $base_name . '_thumb.' . $ext;
+                    $new_thumb = PUBLIC_DATA . 'uploads/item_pics/' . $sanitized_name . '_thumb.' . $ext;
                     if (file_exists($old_thumb)) {
                         rename($old_thumb, $new_thumb);
                     }

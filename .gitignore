@@ -92,3 +92,8 @@ hq.env
 
 # Made by the app when it creates a ZIMRA key
 writable/cache/zimra-openssl.cnf
+writable/sync_files/
+.vercel
+.env.local
+updates/
+release.json

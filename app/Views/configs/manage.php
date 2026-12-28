@@ -43,6 +43,11 @@
         <a data-toggle="tab" href="#table_tab" title="<?= lang('Config.table_configuration') ?>"><?= lang('Config.table') ?></a>
     </li>
     <?php } ?>
+    <?php if ($can_set_server) { ?>
+    <li role="presentation">
+        <a data-toggle="tab" href="#server_tab" title="<?= lang('Config.server') ?>"><?= lang('Config.server') ?></a>
+    </li>
+    <?php } ?>
     <li role="presentation">
         <a data-toggle="tab" href="#system_tab" title="<?= lang('Config.system_conf') ?>"><?= lang('Config.system_conf') ?></a>
     </li>
@@ -84,6 +89,11 @@
     <?php if (Shop_features::tables()) { ?>
     <div class="tab-pane" id="table_tab">
         <?= view('configs/table_config') ?>
+    </div>
+    <?php } ?>
+    <?php if ($can_set_server) { ?>
+    <div class="tab-pane" id="server_tab">
+        <?= view('configs/server_config', ['server_role' => $server_role, 'server_address' => $server_address, 'server_catalogue' => $server_catalogue, 'server_join' => $server_join]) ?>
     </div>
     <?php } ?>
     <div class="tab-pane" id="system_tab">

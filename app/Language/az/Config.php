@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'İş Sifariş Dəstəyi',
     'work_order_format'                         => 'İş Sifarş Farmatı',
+    'server' => '',
 ];

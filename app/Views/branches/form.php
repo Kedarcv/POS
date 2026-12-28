@@ -2,6 +2,7 @@
 /**
  * @var string      $title
  * @var object|null $branch
+ * @var list<object> $others the other branches
  */
 $value = static fn (string $field): string => (string) old($field, $branch->{$field} ?? '', false);
 $text  = static function (string $field, string $label, int $max, string $type = 'text', string $hint = '', bool $required = false) use ($value): void { ?>
@@ -49,6 +50,38 @@ $text  = static function (string $field, string $label, int $max, string $type =
             </div>
         </div>
     </div>
+    <?php if ($others !== []) { ?>
+    <div class="row">
+        <div class="col-sm-6">
+            <div class="form-group">
+                <label for="shop_code">Stock</label>
+                <select class="form-control" id="shop_code" name="shop_code">
+                    <option value="">Has its own stock</option>
+                    <?php foreach ($others as $o) {
+                        if ($o->shop_code === '' && ($o->status === 'active' || $value('shop_code') === $o->code)) { ?>
+                            <option value="<?= esc($o->code, 'attr') ?>" <?= $value('shop_code') === $o->code ? 'selected' : '' ?>>Same shop as <?= esc($o->name) ?></option>
+                        <?php }
+                        } ?>
+                </select>
+                <span class="help-block">For a second computer in one shop. It copies the stock of the main computer once, and from then on both count the same shelf.</span>
+            </div>
+        </div>
+        <div class="col-sm-6">
+            <div class="form-group">
+                <label for="print_code">Print jobs are made at</label>
+                <select class="form-control" id="print_code" name="print_code">
+                    <option value="">This computer</option>
+                    <?php foreach ($others as $o) {
+                        if ($o->status === 'active' || $value('print_code') === $o->code) { ?>
+                            <option value="<?= esc($o->code, 'attr') ?>" <?= $value('print_code') === $o->code ? 'selected' : '' ?>><?= esc($o->name) ?></option>
+                        <?php }
+                        } ?>
+                </select>
+                <span class="help-block">New print jobs from this computer go there, with their design files. Progress comes back by itself.</span>
+            </div>
+        </div>
+    </div>
+    <?php } ?>
     <div class="form-group">
         <label for="notes">Notes</label>
         <textarea class="form-control" id="notes" name="notes" rows="3" maxlength="2000"><?= esc($value('notes')) ?></textarea>

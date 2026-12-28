@@ -21,6 +21,8 @@ $routes->post('admin_data/import', 'Admin_data::postImport');
 $routes->post('admin_data/clear_operational', 'Admin_data::postClearOperational');
 $routes->post('admin_data/checkStock', 'Admin_data::postCheckStock');
 $routes->post('admin_data/replaceStock', 'Admin_data::postReplaceStock');
+$routes->post('admin_data/checkAccounts', 'Admin_data::postCheckAccounts');
+$routes->post('admin_data/loadAccounts', 'Admin_data::postLoadAccounts');
 
 // Secure_Controller redirects denied users to no_access/<module_id>/<submodule_id>
 // (no literal "index" segment, and the method is getIndex — these must match exactly).
@@ -67,6 +69,10 @@ $routes->add('reports/specific_suppliers', 'Reports::specific_supplier_input');
 $routes->get('printjobs', 'Printjobs::index');
 $routes->get('printjobs/myjobs', 'Printjobs::myJobs');
 $routes->get('printjobs/new', 'Printjobs::new');
+$routes->get('printjobs/mine', 'Printjobs::mine');
+$routes->get('printjobs/mine/(:num)', 'Printjobs::mine/$1');
+$routes->post('printjobs/mine', 'Printjobs::saveMine');
+$routes->post('printjobs/mine/(:num)', 'Printjobs::saveMine/$1');
 $routes->get('printjobs/view/(:num)', 'Printjobs::view/$1');
 $routes->get('printjobs/edit/(:num)', 'Printjobs::edit/$1');
 $routes->post('printjobs/save', 'Printjobs::save');
@@ -274,6 +280,14 @@ $routes->get('branches/setup', 'Branches::setup');
 $routes->post('branches/setup', 'Branches::saveSetup');
 $routes->post('branches/sync', 'Branches::syncNow');
 $routes->post('branches/retry', 'Branches::retryFailed');
+$routes->post('branches/test_server', 'Branches::testServer');
+$routes->post('branches/devices/door', 'Branches::door');
+$routes->post('branches/devices/(:num)', 'Branches::answerDevice/$1');
+$routes->post('branches/copy_stock', 'Branches::copyStock');
+$routes->get('branches/webhooks', 'Branches::webhooks');
+$routes->post('branches/webhooks', 'Branches::addWebhook');
+$routes->post('branches/webhooks/test/(:num)', 'Branches::testWebhook/$1');
+$routes->post('branches/webhooks/delete/(:num)', 'Branches::deleteWebhook/$1');
 $routes->get('branches/reports', 'Branches::reports');
 $routes->get('branches/stock', 'Branches::stock');
 $routes->get('branches/records', 'Branches::records');
@@ -284,5 +298,9 @@ $routes->post('branches/transfers/send', 'Branches::sendTransfer');
 $routes->get('branches/transfers/([0-9a-f-]{36})', 'Branches::transfer/$1');
 $routes->post('branches/transfers/([0-9a-f-]{36})', 'Branches::receiveTransfer/$1');
 // Called by branch installs, authenticated by their connection key.
+$routes->post('api/sync/register', 'Sync_api::register');
 $routes->post('api/sync/exchange', 'Sync_api::exchange');
 $routes->get('api/sync/catalogue', 'Sync_api::catalogue');
+$routes->post('api/sync/file', 'Sync_api::putFile');
+$routes->get('api/sync/file', 'Sync_api::getFile');
+$routes->get('api/sync/health', 'Sync_api::health');

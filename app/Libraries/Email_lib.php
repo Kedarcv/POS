@@ -90,7 +90,7 @@ class Email_lib
      */
     public function getLogoMimeType(): string
     {
-        $logo_path = FCPATH . 'uploads/' . $this->config['company_logo'];
+        $logo_path = PUBLIC_DATA . 'uploads/' . $this->config['company_logo'];
 
         if (!empty($this->config['company_logo']) && file_exists($logo_path)) {
             $mimeType = mime_content_type($logo_path);
@@ -113,7 +113,7 @@ class Email_lib
             return '';
         }
 
-        $logo_path = FCPATH . 'uploads/' . $this->config['company_logo'];
+        $logo_path = PUBLIC_DATA . 'uploads/' . $this->config['company_logo'];
         $logo_data = base64_encode(file_get_contents($logo_path));
 
         return '<img id="image" src="data:' . $mimeType . ';base64,' . $logo_data . '" alt="company_logo">';

@@ -23,7 +23,7 @@
         "dist/opensourcepos.$version.tgz"
     ],
     "type": "module",
-    "main": "electron/main.cjs",
+    "main": "electron/boot.cjs",
     "productName": "BeamLink POS",
     "scripts": {
         "build": "gulp default",
@@ -41,6 +41,8 @@
             "buildResources": "installer/assets"
         },
         "files": [
+            "electron/boot.cjs",
+            "electron/releases.cjs",
             "electron/main.cjs",
             "electron/preload.cjs",
             "electron/splash.html",
@@ -56,6 +58,11 @@
         "extraResources": [
             "app/**/*",
             "public/**/*",
+            "!public/uploads/**/*.*",
+            "electron/update-key.pem",
+            "release.json",
+            "preload.php",
+            "composer.json",
             "vendor/**/*",
             "writable/**/*",
             ".env.example",
@@ -77,6 +84,7 @@
             "shortcutName": "BeamLink POS",
             "installerIcon": "installer/assets/icon.ico",
             "uninstallerIcon": "installer/assets/icon.ico",
+            "include": "installer/assets/installer.nsh",
             "deleteAppDataOnUninstall": false
         }
     },

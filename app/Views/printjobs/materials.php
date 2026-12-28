@@ -26,9 +26,11 @@ $category_icons = [
                 <a href="<?= base_url('printjobs') ?>" class="btn btn-default btn-sm" style="margin-right:8px;"><span class="glyphicon glyphicon-arrow-left"></span> Back</a>
                 <i class="glyphicon glyphicon-inbox"></i> <?= esc($title) ?>
             </h3>
+            <?php if (! $is_print_operator): ?>
             <button class="btn btn-success btn-sm" data-toggle="modal" data-target="#addMaterialModal">
                 <i class="glyphicon glyphicon-plus"></i> Add Material
             </button>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -61,9 +63,11 @@ $category_icons = [
                                 <th>SKU</th>
                                 <th>Stock</th>
                                 <th>Reorder Level</th>
+                                <?php if (! $is_print_operator): ?>
                                 <th>Unit Cost</th>
                                 <th>Supplier</th>
                                 <th></th>
+                                <?php endif; ?>
                             </tr>
                         </thead>
                         <tbody>
@@ -83,6 +87,7 @@ $category_icons = [
                                     <?php endif; ?>
                                 </td>
                                 <td><?= number_format($m->reorder_level, 2) ?></td>
+                                <?php if (! $is_print_operator): ?>
                                 <td><?= to_currency($m->unit_cost) ?></td>
                                 <td><?= esc($m->supplier ?? '-') ?></td>
                                 <td>
@@ -111,6 +116,7 @@ $category_icons = [
                                         <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="glyphicon glyphicon-trash"></i></button>
                                     <?= form_close() ?>
                                 </td>
+                                <?php endif; ?>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>

@@ -332,4 +332,5 @@ return [
     'wholesale_markup'                          => '',
     'work_order_enable'                         => 'เปิดใช้ ใบสั่งงาน (WO)',
     'work_order_format'                         => 'รูปแบบ ใบสั่งงาน (WO)',
+    'server' => '',
 ];

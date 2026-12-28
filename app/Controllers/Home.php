@@ -14,10 +14,13 @@ class Home extends Secure_Controller
     }
 
     /**
-     * @return string
+     * @return RedirectResponse|string
      */
-    public function getIndex(): string
+    public function getIndex(): RedirectResponse|string
     {
+        if ($this->isPrintOperator) {
+            return redirect()->to(base_url('printjobs'));
+        }
         $logged_in = $this->employee->is_logged_in();
         return view('home/home');
     }
@@ -35,7 +38,7 @@ class Home extends Secure_Controller
     }
 
     /**
-     * Load the "change employee password" form
+     * The signed-in person's own page, with the form to change their password
      *
      * @param int $employeeId
      * @return ResponseInterface|string
@@ -57,7 +60,7 @@ class Home extends Secure_Controller
         }
         $data['person_info'] = $person_info;
 
-        return view('home/form_change_password', $data);
+        return view('home/profile', $data);
     }
 
     /**
@@ -79,8 +82,10 @@ class Home extends Secure_Controller
             ]);
         }
 
+        $username = (string) $this->employee->get_info($employeeId)->username;
+
         if (!empty($this->request->getPost('current_password')) && $employeeId != NEW_ENTRY) {
-            if ($this->employee->check_password($this->request->getPost('username', FILTER_SANITIZE_FULL_SPECIAL_CHARS), $this->request->getPost('current_password'))) {
+            if ($this->employee->check_password($username, $this->request->getPost('current_password'))) {
                 // Validate password length BEFORE hashing
                 $new_password = $this->request->getPost('password');
 
@@ -93,7 +98,7 @@ class Home extends Secure_Controller
                 }
 
                 $employee_data = [
-                    'username'     => $this->request->getPost('username', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                    'username'     => $username,
                     'password'     => password_hash($new_password, PASSWORD_DEFAULT),
                     'hash_version' => 2
                 ];

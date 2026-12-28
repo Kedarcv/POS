@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Machine;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
 
 class Machines extends Secure_Controller
 {
@@ -13,6 +14,9 @@ class Machines extends Secure_Controller
     public function __construct()
     {
         parent::__construct('machines');
+        if ($this->isPrintOperator && in_array(service('router')->methodName(), ['new', 'edit', 'save', 'delete'], true)) {
+            throw new RedirectException(redirect()->to(base_url('machines'))->with('error', 'Machines are set up by a manager.'));
+        }
         $this->machine = model(Machine::class);
     }
 

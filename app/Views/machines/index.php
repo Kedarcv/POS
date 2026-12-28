@@ -56,9 +56,11 @@ $connection_labels = ['network' => 'Network', 'usb' => 'USB', 'bluetooth' => 'Bl
     <div class="col-xs-12">
         <div style="display: flex; justify-content: space-between; align-items: center;">
             <h3 style="margin: 0;"><i class="glyphicon glyphicon-cog"></i> <?= esc($title) ?></h3>
+            <?php if (! $is_print_operator): ?>
             <a href="<?= base_url('machines/new') ?>" class="btn btn-success btn-sm">
                 <i class="glyphicon glyphicon-plus"></i> Add Machine
             </a>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -141,6 +143,7 @@ $connection_labels = ['network' => 'Network', 'usb' => 'USB', 'bluetooth' => 'Bl
                             <span class="job-count" style="color: <?= $m->active_jobs > 0 ? '#0d6efd' : '#6c757d' ?>;"><?= $m->active_jobs ?></span>
                             <span style="font-size: 11px; color: #6c757d;">active jobs</span>
                         </div>
+                        <?php if (! $is_print_operator): ?>
                         <div class="actions">
                             <a href="<?= base_url('machines/edit/' . $m->id) ?>" class="btn btn-xs btn-default" title="Edit">
                                 <i class="glyphicon glyphicon-pencil"></i>
@@ -149,6 +152,7 @@ $connection_labels = ['network' => 'Network', 'usb' => 'USB', 'bluetooth' => 'Bl
                                 <button type="submit" class="btn btn-xs btn-danger" title="Delete"><i class="glyphicon glyphicon-trash"></i></button>
                             <?= form_close() ?>
                         </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
