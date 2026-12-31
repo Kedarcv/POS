@@ -247,7 +247,7 @@ $request = Services::request();
         var pageTitle = document.title;
 
         function open(n) {
-            $.post(base + '/notifications/read/' + n.id).always(function() { window.location.href = base + n.link; });
+            $.post(base + '/notifications/read/' + n.id).always(function() { window.location.href = base + '/' + String(n.link).replace(/^\/+/, ''); });
         }
 
         // Sounds. Browsers keep a page silent until somebody has clicked in it.

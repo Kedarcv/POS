@@ -15,8 +15,11 @@ class Till_payments
 {
     private Externalpayment $payments;
 
-    public function __construct()
+    private Ecocash_lib $ecocash;
+
+    public function __construct(?Ecocash_lib $ecocash = null)
     {
+        $this->ecocash  = $ecocash ?? new Ecocash_lib();
         $this->payments = model(Externalpayment::class);
     }
 
@@ -122,6 +125,30 @@ class Till_payments
     }
 
     /**
+     * Ask about prompts no till is waiting for any more, for example because
+     * its connection dropped. A paid one is then offered on the Sales page.
+     *
+     * @return int how many got an answer
+     */
+    public function recheckEcocash(int $most = 5): int
+    {
+        if (! $this->ecocash->isConfigured()) {
+            return 0;
+        }
+        $answered = 0;
+        $waiting  = $this->payments->where(['gateway' => 'ecocash', 'status' => 'pending', 'sale_id' => null])
+            ->where('created_at >=', date('Y-m-d H:i:s', time() - HOUR))
+            ->where('created_at <=', date('Y-m-d H:i:s', time() - 20))
+            ->orderBy('id', 'DESC')->findAll($most);
+
+        foreach ($waiting as $payment) {
+            $answered += $this->refreshEcocash($payment->reference)['status'] === 'pending' ? 0 : 1;
+        }
+
+        return $answered;
+    }
+
+    /**
      * Ask EcoCash how a payment is doing and store the answer.
      *
      * @return array{status:string,message:string}
@@ -137,7 +164,7 @@ class Till_payments
         }
 
         $payload = json_decode((string) $record->gateway_payload, true) ?: [];
-        $result  = (new Ecocash_lib())->lookupStatus((string) ($payload['msisdn'] ?? ''), $reference);
+        $result  = $this->ecocash->lookupStatus((string) ($payload['msisdn'] ?? ''), $reference);
         $status  = Ecocash_lib::outcome((string) ($result['status'] ?? ''), (bool) ($result['network_error'] ?? false));
 
         if ($status !== 'pending') {

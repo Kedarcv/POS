@@ -36,7 +36,7 @@ class Notification extends Model
             'title'      => $title,
             'message'    => $message,
             'type'       => $type,
-            'link'       => $link,
+            'link'       => $link === null || $link === '' ? null : '/' . ltrim($link, '/'),
             'is_read'    => 0,
             'created_at' => date('Y-m-d H:i:s'),
         ]);

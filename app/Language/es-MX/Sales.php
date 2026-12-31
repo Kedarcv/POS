@@ -286,6 +286,7 @@ return [
     'ecocash_not_seen' => '',
     'ecocash_phone_not_code' => '',
     'ecocash_record' => '',
+    'no_connection' => '',
     'approval_code' => '',
     'approval_code_hint' => '',
     'optional' => '',

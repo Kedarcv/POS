@@ -736,8 +736,13 @@ $(function () {
 
         $('#cancel_sale_button').click(function() {
             if (confirm("<?= lang(ucfirst($controller_name) . '.confirm_cancel_sale') ?>")) {
-                $('#buttons_form').attr('action', "<?= site_url("$controller_name/cancel") ?>");
-                $('#buttons_form').submit();
+                // Without a connection the browser would replace the till with its own error page.
+                $.ajax({url: "<?= site_url('notifications/unread_count') ?>", timeout: 8000, cache: false}).done(function() {
+                    $('#buttons_form').attr('action', "<?= site_url("$controller_name/cancel") ?>");
+                    $('#buttons_form').submit();
+                }).fail(function() {
+                    $.notify({message: <?= json_encode(lang('Sales.no_connection'), JSON_HEX_TAG) ?>}, {type: 'danger'});
+                });
             }
         });
 

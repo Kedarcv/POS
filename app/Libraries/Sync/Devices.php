@@ -67,7 +67,7 @@ class Devices
             ]);
             $known = $this->db->table('sync_devices')->where('key_hash', $keyHash)->get()->getRow();
             if (! $this->mayWalkIn($known)) {
-                model(Notification::class)->broadcastToGrant('branches', 'A computer wants to connect', "{$known->name}, check code " . self::checkCode($keyHash) . '. Approve it under Branches.', 'info', 'branches');
+                model(Notification::class)->broadcastToGrant('branches', 'A computer wants to connect', "{$known->name}, check code " . self::checkCode($keyHash) . '. Approve it under Branches.', 'system', '/branches');
             }
         } elseif ($known->status === self::REFUSED) {
             return self::REFUSED;
@@ -77,7 +77,7 @@ class Devices
 
         if ($this->mayWalkIn($known)) {
             $branch = $this->approve((int) $known->id, ['name' => $known->name, 'code' => $this->freeCode()]);
-            model(Notification::class)->broadcastToGrant('branches', 'A computer has connected', "{$branch->name} joined by itself as {$branch->code}. If it is not yours, close it under Branches.", 'info', 'branches/view/' . $branch->id);
+            model(Notification::class)->broadcastToGrant('branches', 'A computer has connected', "{$branch->name} joined by itself as {$branch->code}. If it is not yours, close it under Branches.", 'system', '/branches/view/' . $branch->id);
 
             return self::JOINED;
         }

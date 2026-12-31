@@ -311,6 +311,7 @@ return [
     'ecocash_not_seen' => 'Look at the EcoCash message first, then tick the box to say the money is in.',
     'ecocash_phone_not_code' => 'That is a phone number, not an approval code. The code is in the message the customer gets after paying.',
     'ecocash_record' => 'Record EcoCash payment',
+    'no_connection' => 'This computer lost its connection, so nothing was changed. Check the internet and try again.',
     'approval_code' => 'Approval code',
     'approval_code_hint' => 'From the card machine slip or confirmation message',
     'optional' => 'optional',

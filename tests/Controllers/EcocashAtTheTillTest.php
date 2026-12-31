@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Controllers;
 
+use App\Libraries\Ecocash_lib;
 use App\Libraries\Till_payments;
+use App\Models\Externalpayment;
+use App\Models\Notification;
 use CodeIgniter\Test\CIUnitTestCase;
 use CodeIgniter\Test\DatabaseTestTrait;
 use CodeIgniter\Test\FeatureTestTrait;
@@ -91,6 +94,43 @@ final class EcocashAtTheTillTest extends CIUnitTestCase
 
         $this->pay('MP2612311148A12345', ['ecocash_seen' => '1'])->assertStatus(200);
         $this->assertSame($start + 1, $sales());
+    }
+
+    public function testAPaymentIsFoundAfterTheTillLostItsConnection(): void
+    {
+        $this->connect('12345');
+        $payments = model(Externalpayment::class);
+
+        foreach (['PAID', 'WAITING', 'DECLINED'] as $reference) {
+            $payments->insert(['gateway' => 'ecocash', 'reference' => $reference, 'amount' => '2.00', 'currency' => 'USD', 'status' => 'pending', 'gateway_payload' => '{"msisdn":"263770000001"}']);
+        }
+        db_connect()->table('external_payments')->whereIn('reference', ['PAID', 'WAITING', 'DECLINED'])->update(['created_at' => date('Y-m-d H:i:s', time() - 60)]);
+        $gateway = new class () extends Ecocash_lib {
+            public function lookupStatus(string $phone, string $clientCorrelator): array
+            {
+                $says = ['PAID' => 'COMPLETED', 'DECLINED' => 'FAILED'][$clientCorrelator] ?? 'PENDING SUBSCRIBER VALIDATION';
+
+                return self::interpret('GET', 200, json_encode(['transactionOperationStatus' => $says]));
+            }
+        };
+
+        $this->assertSame(2, (new Till_payments($gateway))->recheckEcocash());
+        $this->assertSame(['PAID'], array_column($payments->getUnclaimed('ecocash'), 'reference'));
+        $this->assertSame('pending', $payments->getByReference('WAITING')->status);
+
+        $this->connect('');
+        $this->assertSame(0, (new Till_payments())->recheckEcocash());
+        $this->assertSame('pending', $payments->getByReference('WAITING')->status);
+    }
+
+    public function testAlertsLeadToARealPage(): void
+    {
+        $alerts = model(Notification::class);
+
+        foreach (['branches', '/branches'] as $link) {
+            $this->assertSame('/branches', $alerts->find($alerts->createNotification(1, 'New computer', '', 'system', $link))->link);
+        }
+        $this->assertNull($alerts->find($alerts->createNotification(1, 'Hello'))->link);
     }
 
     public function testPhoneNumbersAreRecognised(): void

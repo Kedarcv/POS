@@ -12,6 +12,7 @@ use App\Libraries\Sync\File_store;
 use App\Libraries\Sync\Join_request;
 use App\Libraries\Sync\Relay;
 use App\Libraries\Sync\Sync_settings;
+use App\Libraries\Till_payments;
 use App\Libraries\Webhooks;
 use App\Libraries\Zimra_lib;
 use App\Models\Printjob;
@@ -30,6 +31,7 @@ class SyncWorker extends BaseCommand
     private const SYNC_SECONDS  = 15;
     private const BUSY_SECONDS  = 5;
     private const ERP_SECONDS   = 60;
+    private const PAID_SECONDS  = 30;
     private const TIDY_SECONDS  = 3600;
     private const MAX_BACKOFF   = 300;
 
@@ -49,6 +51,7 @@ class SyncWorker extends BaseCommand
         $nextSync = 0;
         $nextErp  = 0;
         $nextTidy = 0;
+        $nextPaid = 0;
         $failures = 0;
         $ok       = true;
         $checked  = false;
@@ -75,6 +78,10 @@ class SyncWorker extends BaseCommand
                 $queue->beat();
                 $queue->process();
                 (new Zimra_lib())->work();
+                if (time() >= $nextPaid) {
+                    $nextPaid = time() + self::PAID_SECONDS;
+                    (new Till_payments())->recheckEcocash();
+                }
 
                 $join = new Join_request($db);
                 $join->beginByItself(getenv('BEAMLINK_SERVER') ?: '');
