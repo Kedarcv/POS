@@ -1,0 +1,19 @@
+name: Receipt printer setup on Windows
+
+on:
+  push:
+    paths: [ 'app/Views/config/printer_setup.cmd', 'tests/desktop/printer-setup.ps1', '.github/workflows/printer-setup.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  printer-setup:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up a printer and print a receipt
+        shell: powershell
+        run: ./tests/desktop/printer-setup.ps1

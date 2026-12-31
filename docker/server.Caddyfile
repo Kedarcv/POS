@@ -1,0 +1,55 @@
+# What the internet can reach on the server. People sign in with their own
+# username and password; the computers and webhooks have their own keys.
+{
+	default_sni {$HQ_DOMAIN}
+	servers {
+		# Connections held open without sending anything are dropped.
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+{$HQ_DOMAIN} {
+	tls {
+		issuer acme {
+			# "shortlived" is needed for a bare IP address.
+			profile {$HQ_CERTIFICATE:classic}
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Robots-Tag "noindex, nofollow"
+		Content-Security-Policy "frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
+		Permissions-Policy "camera=(self), microphone=(), geolocation=()"
+		# Nobody needs to know which programs run here.
+		-Server
+		-X-Powered-By
+		-Via
+		defer
+	}
+
+	# Program updates for the shop computers. They are signed and hold no data.
+	handle_path /updates/* {
+		root * /updates
+		encode gzip
+		file_server
+	}
+	# The setup page is for a shop computer. Customers' designs are only shown
+	# to people who signed in, through the print job.
+	@closed path /setup /setup/* /uploads/print_jobs /uploads/print_jobs/*
+	handle @closed {
+		respond 404
+	}
+	handle {
+		request_body {
+			max_size 45MB
+		}
+		reverse_proxy pos:80
+	}
+}
+
+{$HQ_WWW:http://www.localhost} {
+	redir https://{$HQ_DOMAIN}{uri} permanent
+}

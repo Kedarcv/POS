@@ -1,0 +1,149 @@
+# The server every shop computer talks to: the POS, its database, the worker
+# that passes everything on, nightly backups, and HTTPS. See INSTALL.md,
+# "Branches and head office".
+#
+#   docker compose -f docker-compose.hq.yml --env-file hq.env up -d --build
+#
+# hq.env holds HQ_DOMAIN, HQ_NAME, ADMIN_PASSWORD, DB_PASSWORD,
+# DB_ROOT_PASSWORD, ENCRYPTION_KEY and, for an IP address instead of a domain,
+# HQ_CERTIFICATE=shortlived.
+# Keep it out of version control.
+
+name: beamlink-hq
+
+x-pos: &pos
+    image: beamlink-pos-hq
+    restart: always
+    depends_on:
+        db:
+            condition: service_healthy
+    volumes:
+        - uploads:/app/public/uploads
+        - writable:/app/writable
+    environment: &pos-env
+        CI_ENVIRONMENT: production
+        ALLOWED_HOSTNAMES: ${HQ_DOMAIN:?set HQ_DOMAIN in hq.env}
+        FORCE_HTTPS: "true"
+        PHP_TIMEZONE: ${TIMEZONE:-Africa/Harare}
+        MYSQL_HOST_NAME: db
+        MYSQL_DB_NAME: ospos
+        MYSQL_USERNAME: admin
+        MYSQL_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in hq.env}
+        encryption_key: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in hq.env}
+        # Payment prompts to customers' phones. Off while empty; see tools/set-ecocash.sh.
+        ECOCASH_USERNAME: ${ECOCASH_USERNAME:-}
+        ECOCASH_PASSWORD: ${ECOCASH_PASSWORD:-}
+        ECOCASH_MERCHANT_CODE: ${ECOCASH_MERCHANT_CODE:-}
+        ECOCASH_MERCHANT_NUMBER: ${ECOCASH_MERCHANT_NUMBER:-}
+        # WhatsApp chatbot, reminders and "your job is ready". Off while empty.
+        WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+        WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+        WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+        WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+
+services:
+    db:
+        image: mariadb:10.11
+        restart: always
+        volumes:
+            - database:/var/lib/mysql
+        environment:
+            MARIADB_DATABASE: ospos
+            MARIADB_USER: admin
+            MARIADB_PASSWORD: ${DB_PASSWORD}
+            MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?set DB_ROOT_PASSWORD in hq.env}
+        healthcheck:
+            test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+
+    pos:
+        <<: *pos
+        build:
+            context: .
+            target: ospos
+        configs:
+            - source: visitor_address
+              target: /etc/apache2/conf-enabled/visitor-address.conf
+
+    # Migrates first, then keeps the combined reports up to date. It stops
+    # itself every hour and Docker starts it again.
+    worker:
+        <<: *pos
+        user: www-data
+        environment:
+            <<: *pos-env
+            HQ_NAME: ${HQ_NAME:-Head office}
+            HQ_CODE: ${HQ_CODE:-HQ}
+            ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in hq.env}
+        command: sh -c "php spark migrate --all && php spark server:setup && exec php spark sync:worker"
+
+    # A full copy of the database every night, the last 14 kept.
+    backup:
+        image: mariadb:10.11
+        restart: always
+        depends_on:
+            db:
+                condition: service_healthy
+        volumes:
+            - backups:/backups
+            - uploads:/uploads:ro
+        environment:
+            MYSQL_PWD: ${DB_ROOT_PASSWORD}
+        entrypoint:
+            - bash
+            - -c
+            - |
+                set -o pipefail
+                sleep 180 # the first start is still making the tables
+                while true; do
+                    file=/backups/pos-$$(date +%F-%H%M).sql.gz
+                    if mariadb-dump -h db -u root --single-transaction --routines --triggers --ignore-table-data=ospos.ospos_sync_file_pieces ospos | gzip > $$file.part; then
+                        mv $$file.part $$file
+                        echo "Saved $$file"
+                        ls -1t /backups/pos-*.sql.gz | tail -n +15 | xargs -r rm --
+                        tar -czf /backups/uploads.tar.gz.part -C / uploads && mv /backups/uploads.tar.gz.part /backups/uploads.tar.gz
+                    else
+                        rm -f $$file.part
+                        echo "The backup failed, trying again in an hour" >&2
+                        sleep 3600
+                        continue
+                    fi
+                    sleep 86400
+                done
+
+    https:
+        image: caddy:2-alpine
+        restart: always
+        depends_on: [pos]
+        environment:
+            HQ_DOMAIN: ${HQ_DOMAIN}
+            HQ_CERTIFICATE: ${HQ_CERTIFICATE:-classic}
+            HQ_WWW: ${HQ_WWW:-http://www.localhost}
+        ports:
+            - "80:80"
+            - "443:443"
+        volumes:
+            - ./docker/server.Caddyfile:/etc/caddy/Caddyfile:ro
+            - ${UPDATES_DIR:-./updates}:/updates:ro
+            - certificates:/data
+
+# Requests come through the https service. Without this every visitor has its
+# address, and one person guessing passwords would lock everybody out.
+configs:
+    visitor_address:
+        content: |
+            RemoteIPHeader X-Forwarded-For
+            RemoteIPInternalProxy 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+            # Only the https service can reach this one, and it sets this itself.
+            SetEnvIf X-Forwarded-Proto "^https$$" HTTPS=on
+            ServerTokens Prod
+            ServerSignature Off
+
+volumes:
+    database:
+    uploads:
+    writable:
+    backups:
+    certificates:

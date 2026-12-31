@@ -1,0 +1,17 @@
+<?= view('partial/receipt_body', [
+    'config'           => $config,
+    'transaction_time' => $transaction_time,
+    'sale_id_num'      => $sale_id_num,
+    'sale_id'          => $sale_id,
+    'employee'         => $employee,
+    'customer'         => $customer ?? null,
+    'cart'             => $cart,
+    'discount'         => $discount,
+    'subtotal'         => $subtotal,
+    'taxes'            => $taxes,
+    'total'            => $total,
+    'payments'         => $payments,
+    'amount_change'    => $amount_change,
+    'zimra'            => $zimra ?? null,
+    'compact'          => false,
+]) ?>

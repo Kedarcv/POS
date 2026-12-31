@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>BeamLink Till</title></head>
+<body>
+<p>Opening the till…</p>
+<script>
+/* "BeamLink Till" on a Windows PC opens here first, so the site knows what is plugged into that PC. */
+(function () {
+    var asked = new URLSearchParams(location.search);
+    try {
+        var before = JSON.parse(localStorage.getItem('beamlink_pc')) || {};
+        localStorage.setItem('beamlink_pc', JSON.stringify({a4: asked.get('a4') === '1', drawer: asked.get('drawer') === '1', box: before.box, tickets: asked.get('tickets') === '1' || before.tickets}));
+    } catch (e) { /* the till still opens */ }
+    location.replace('sales');
+})();
+</script>
+</body>
+</html>
