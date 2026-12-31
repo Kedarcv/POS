@@ -11,6 +11,7 @@ use App\Libraries\Print_till;
 use App\Libraries\Sale_lib;
 use App\Libraries\Sync\Catalogue;
 use App\Libraries\Sync\Sync_settings;
+use App\Models\Appconfig;
 use App\Models\Branch;
 use App\Models\Item;
 use App\Models\Laybyinstallment;
@@ -60,6 +61,27 @@ final class JobBillingTest extends CIUnitTestCase
         parent::tearDown();
     }
 
+    public function testPrintPricesAreInWholeDollarsUntilItIsTurnedOff(): void
+    {
+        $this->price(['name' => 'PVC', 'job_type' => 'large_format', 'material' => 'PVC Print', 'price_per_unit' => 8, 'price_basis' => 'm2']);
+        $this->price(['name' => 'Copy', 'job_type' => 'xerox', 'price_per_unit' => 0.15]);
+        $prices = new Print_prices();
+        $quote  = $prices->quote('large_format', 'PVC Print', 1500.0, 600.0, 1);
+        $this->assertSame([7.0, 7.0], [$quote['total'], $quote['unit']]);
+        $this->assertStringContainsString('rounded from 7.20', $quote['note']);
+        $this->assertSame([8.0, 7.0, 7.0, 8.0], array_map(Print_prices::rounded(...), [7.5, 7.49, 7.4, 8.0]));
+        $this->assertSame([1.0, 0.45], [$prices->quote('xerox', null, null, null, 4)['total'], $prices->quote('xerox', null, null, null, 3)['total']], 'Nothing becomes free.');
+
+        // A price somebody types is theirs.
+        $job = (new Print_shop())->create(['job_type' => 'large_format', 'quantity' => 1, 'total_cost' => 7.2], 1);
+        $this->assertSame('7.20', $job->total_cost);
+
+        model(Appconfig::class)->save([Print_prices::ROUND_SETTING => '0']);
+        $this->assertSame(7.2, $prices->quote('large_format', 'PVC Print', 1500.0, 600.0, 1)['total']);
+        model(Appconfig::class)->save([Print_prices::ROUND_SETTING => '1']);
+        $this->assertSame(7.0, $prices->quote('large_format', 'PVC Print', 1500.0, 600.0, 1)['total']);
+    }
+
     #[DataProvider('providePriceComesFromSizeMaterialAndQuantity')]
     public function testPriceComesFromSizeMaterialAndQuantity(array $job, float $total): void
     {
@@ -100,7 +122,7 @@ final class JobBillingTest extends CIUnitTestCase
         $this->assertSame([0.0, ['Ecosolvent', 'UV'], ''], [$open['total'], $open['methods'], $open['method']]);
         $uv = $prices->quote('large_format', 'vinyl print', 1000.0, 2000.0, 1, 'uv');
         $this->assertSame([20.0, 'UV', 'Roll'], [$uv['total'], $uv['method'], $uv['machine']]);
-        $this->assertSame([0.8, 'Colour'], [$prices->quote('xerox', 'A4 Fasson', null, null, 2)['total'], $prices->quote('xerox', 'A4 Fasson', null, null, 2)['method']], 'Only one way: nobody has to choose.');
+        $this->assertSame([1.0, 'Colour'], [$prices->quote('xerox', 'A4 Fasson', null, null, 2)['total'], $prices->quote('xerox', 'A4 Fasson', null, null, 2)['method']], 'Only one way: nobody has to choose.');
         $this->assertSame('The smallest order is 20.', $prices->quote('uv_flatbed', 'Pens', null, null, 5)['problem']);
         $this->assertStringContainsString('not on the price list', $prices->quote('xerox', 'Gold leaf', null, null, 5)['problem']);
 

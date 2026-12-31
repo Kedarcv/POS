@@ -132,14 +132,16 @@ $has_advanced   = $is_edit && (! empty($job->process_id) || ! empty($job->materi
             </div>
 
             <div class="form-group form-group-sm">
-                <label class="control-label col-xs-4">Size (mm)</label>
-                <div class="col-xs-7">
+                <label class="control-label col-xs-4">Size</label>
+                <div class="col-xs-5" style="padding-right:5px;">
                     <div class="input-group input-group-sm">
                         <input type="number" name="width_mm" class="form-control input-sm" value="<?= $job->width_mm ?? '' ?>" placeholder="Width">
                         <span class="input-group-addon">×</span>
                         <input type="number" name="height_mm" class="form-control input-sm" value="<?= $job->height_mm ?? '' ?>" placeholder="Height">
                     </div>
+                    <small class="text-muted" data-size-about></small>
                 </div>
+                <div class="col-xs-2" style="padding-left:0;"><select class="form-control input-sm" data-size-unit aria-label="Size is in" style="padding-left:4px;padding-right:0;"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option></select></div>
             </div>
 
             <div class="form-group form-group-sm">

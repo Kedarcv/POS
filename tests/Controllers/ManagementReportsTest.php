@@ -238,21 +238,21 @@ final class ManagementReportsTest extends CIUnitTestCase
 
     public function testOperatorsSeeAReferenceAndNoAmounts(): void
     {
-        db_connect()->table('print_pricing')->insert(['name' => 'Stickers', 'job_type' => 'sticker', 'material' => '', 'min_quantity' => 1, 'price_per_unit' => 43.21, 'setup_fee' => 0, 'is_active' => 1]);
+        db_connect()->table('print_pricing')->insert(['name' => 'Stickers', 'job_type' => 'sticker', 'material' => '', 'min_quantity' => 1, 'price_per_unit' => 4321.00, 'setup_fee' => 0, 'is_active' => 1]);
         $operator = $this->insertEmployee(['username' => 'printer'], ['home', 'printjobs', 'machines']);
         $this->signIn($operator);
         $job = (new Print_shop())->create(['job_type' => 'sticker', 'quantity' => 1, 'assigned_to' => $operator], $operator);
-        $this->assertSame('43.21', $job->total_cost);
+        $this->assertSame('4321.00', $job->total_cost);
 
         foreach (['printjobs', 'printjobs/view/' . $job->id, 'printjobs/slip/' . $job->id, 'printjobs/mine', 'printjobs/mine/' . $job->id, 'printjobs/myjobs', 'printjobs/quote?job_type=sticker&quantity=1'] as $page) {
             $result = $this->get($page);
             $result->assertStatus(200);
-            $result->assertDontSee('43.21');
+            $result->assertDontSee('4321.00');
         }
         $this->get('printjobs/slip/' . $job->id)->assertSee($job->job_number);
 
         (new Print_shop())->askForDesign((int) $job->id, 'Fix the logo', $operator);
         $this->post('printjobs/design_answer/' . $job->id, ['answer' => 'approved', 'fee' => '99'])->assertRedirect();
-        $this->assertSame('43.21', model(Printjob::class)->find($job->id)->total_cost);
+        $this->assertSame('4321.00', model(Printjob::class)->find($job->id)->total_cost);
     }
 }

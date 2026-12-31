@@ -341,6 +341,7 @@ return [
     "till_fiscal_waiting" => "",
     "print_width" => "",
     "print_height" => "",
+    "print_size_unit" => "",
     "print_material" => "",
     "print_price_auto" => "",
     "print_in_sale" => "",

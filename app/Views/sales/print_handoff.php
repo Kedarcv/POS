@@ -57,9 +57,12 @@ foreach ($cart ?? [] as $item) {
                         <textarea name="details" id="print_details" class="form-control" rows="4" required><?= esc(implode("\n", $lines)) ?></textarea>
                     </div>
                     <div class="row">
-                        <div class="col-sm-3 form-group"><label for="print_width"><?= lang('Sales.print_width') ?></label><input type="number" min="1" name="width_mm" id="print_width" class="form-control"></div>
-                        <div class="col-sm-3 form-group"><label for="print_height"><?= lang('Sales.print_height') ?></label><input type="number" min="1" name="height_mm" id="print_height" class="form-control"></div>
-                        <div class="col-sm-6 form-group"><label for="print_material"><?= lang('Sales.print_material') ?></label><input name="material" id="print_material" class="form-control" maxlength="100" autocomplete="off"><script type="application/json" id="print_products"><?= json_encode(['listed' => (object) Print_prices::products(), 'store' => array_column(model(Printmaterial::class)->select('name')->orderBy('name', 'ASC')->findAll(), 'name')], JSON_HEX_TAG) ?></script></div>
+                        <div class="col-sm-4 form-group"><label for="print_width"><?= lang('Sales.print_width') ?></label><input type="number" min="1" name="width_mm" id="print_width" class="form-control"></div>
+                        <div class="col-sm-4 form-group"><label for="print_height"><?= lang('Sales.print_height') ?></label><input type="number" min="1" name="height_mm" id="print_height" class="form-control"></div>
+                        <div class="col-sm-4 form-group"><label for="print_size_unit"><?= lang('Sales.print_size_unit') ?></label><select id="print_size_unit" class="form-control" data-size-unit><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option></select><small class="text-muted" data-size-about></small></div>
+                    </div>
+                    <div class="row">
+                        <div class="col-sm-12 form-group"><label for="print_material"><?= lang('Sales.print_material') ?></label><input name="material" id="print_material" class="form-control" maxlength="100" autocomplete="off"><script type="application/json" id="print_products"><?= json_encode(['listed' => (object) Print_prices::products(), 'store' => array_column(model(Printmaterial::class)->select('name')->orderBy('name', 'ASC')->findAll(), 'name')], JSON_HEX_TAG) ?></script></div>
                     </div>
                     <div class="form-group" id="print_method_field" style="display:none;"><label for="print_method"><?= lang('Sales.print_method') ?></label><select name="print_method" id="print_method" class="form-control"></select></div>
                     <p class="text-info" id="print_quote_note" role="status"></p>

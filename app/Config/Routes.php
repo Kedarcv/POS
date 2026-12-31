@@ -129,6 +129,7 @@ $routes->post('printjobs/delete_material/(:num)', 'Printjobs::deleteMaterial/$1'
 // Pricing
 $routes->get('printjobs/pricing', 'Printjobs::pricing');
 $routes->post('printjobs/save_pricing', 'Printjobs::savePricing');
+$routes->post('printjobs/save_rounding', 'Printjobs::saveRounding');
 $routes->post('printjobs/delete_pricing/(:num)', 'Printjobs::deletePricing/$1');
 
 // ═══════════════════════════════════════════════

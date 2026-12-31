@@ -57,3 +57,54 @@ window.printProducts = function (options) {
         return $('<li>').append($('<div>').text(item.label).append(about === '' ? '' : $('<small class="text-muted">').text('  ' + about))).appendTo(ul);
     };
 };
+
+/*
+ * Sizes in mm, cm or m. Jobs are always saved in mm: the named box keeps the
+ * mm and is hidden, and people type in a box beside it in the unit they chose.
+ * Changing the unit keeps the real size, so 1500 mm becomes 1.5 m.
+ */
+$(() => {
+    'use strict';
+    const PER = {mm: 1, cm: 10, m: 1000};
+    const remembered = () => { try { return localStorage.getItem('print_size_unit'); } catch (e) { return null; } };
+    const tidy = (number) => String(parseFloat(number.toFixed(4)));
+
+    $('[data-size-unit]').each((i, select) => {
+        const $unit = $(select);
+        const $form = $unit.closest('form');
+        const $about = $form.find('[data-size-about]');
+        if (PER[remembered()]) {
+            $unit.val(remembered());
+        }
+        const boxes = ['width_mm', 'height_mm'].map((name) => {
+            const $mm = $form.find('[name="' + name + '"]');
+            const $box = $mm.clone().removeAttr('name max').attr({min: 0, step: 'any', inputmode: 'decimal'}).insertAfter($mm);
+            $mm.removeAttr('id min max step required').attr('type', 'hidden');
+            const about = () => {
+                const [w, h] = ['width_mm', 'height_mm'].map((field) => $form.find('[name="' + field + '"]').val());
+                $about.text($unit.val() !== 'mm' && w && h ? '= ' + w + ' × ' + h + ' mm' : '');
+            };
+            const show = () => { $box.val($mm.val() === '' ? '' : tidy($mm.val() / PER[$unit.val()])); about(); };
+            const keep = () => {
+                const typed = parseFloat($box.val());
+                const mm = typed > 0 ? String(Math.max(1, Math.round(typed * PER[$unit.val()]))) : '';
+                if (mm !== $mm.val()) {
+                    $mm.val(mm).trigger('change');
+                }
+                about();
+            };
+            $box.on('input change', (event) => { event.stopPropagation(); keep(); });
+            show();
+            return {show, keep};
+        });
+        $unit.on('change', () => {
+            try { localStorage.setItem('print_size_unit', $unit.val()); } catch (e) { /* only not remembered */ }
+            boxes.forEach((box) => box.show());
+        });
+        // An emptied form also forgets the hidden mm, but not the chosen unit.
+        $form.on('reset', () => {
+            const unit = $unit.val();
+            setTimeout(() => { $unit.val(unit); boxes.forEach((box) => box.keep()); }, 0);
+        });
+    });
+});

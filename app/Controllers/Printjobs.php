@@ -15,6 +15,7 @@ use App\Libraries\Print_ticket;
 use App\Libraries\Sync\Sync_settings;
 use App\Libraries\Print_workload;
 use App\Libraries\Sync\Job_links;
+use App\Models\Appconfig;
 use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Item_quantity;
@@ -54,7 +55,7 @@ class Printjobs extends Secure_Controller
 
     /** Orders, prices and set-up. People who only print see their jobs, not these. */
     private const OFFICE_ONLY = [
-        'new', 'edit', 'save', 'delete', 'assign', 'sync', 'estimate', 'quickAddClient', 'pricing', 'savePricing', 'deletePricing', 'processes', 'saveProcess', 'deleteProcess',
+        'new', 'edit', 'save', 'delete', 'assign', 'sync', 'estimate', 'quickAddClient', 'pricing', 'savePricing', 'deletePricing', 'saveRounding', 'processes', 'saveProcess', 'deleteProcess',
         'settings', 'saveSettings', 'deleteMaterial', 'answerDesign', 'difficulty', 'performance',
     ];
 
@@ -551,8 +552,8 @@ class Printjobs extends Secure_Controller
                 // blank and the process actually has a sell rate configured.
                 if ($totalCost <= 0 && $estimate['suggested_price'] > 0) {
                     $input['price_source'] = 'manual';
-                    $input['total_cost'] = $estimate['suggested_price'];
-                    $input['unit_cost']  = $quantity > 0 ? round($estimate['suggested_price'] / $quantity, 2) : $estimate['suggested_price'];
+                    $input['total_cost'] = Print_prices::rounded((float) $estimate['suggested_price']);
+                    $input['unit_cost']  = round($input['total_cost'] / $quantity, 2);
                 }
             }
         }
@@ -1022,6 +1023,7 @@ class Printjobs extends Secure_Controller
     {
         $data['title']     = lang('Printjobs.pricing');
         $data['grouped']   = $this->printPricing->getGroupedByType();
+        $data['rounds']    = Print_prices::rounds();
         $data['type_labels'] = Printjob::typeOptions();
         $data['machines']  = $this->machine->getAvailable();
         $data['from_server'] = (new Sync_settings(db_connect()))->role() === Sync_settings::BRANCH;
@@ -1072,6 +1074,17 @@ class Printjobs extends Secure_Controller
         }
 
         return redirect()->to('/printjobs/pricing')->with('message', lang('Printjobs.pricing_saved'));
+    }
+
+    /**
+     * POST /printjobs/save_rounding: print job prices in whole dollars, or exact
+     */
+    public function saveRounding(): RedirectResponse
+    {
+        $on = $this->request->getPost('round') === '1';
+        model(Appconfig::class)->save([Print_prices::ROUND_SETTING => $on ? '1' : '0']);
+
+        return redirect()->to('/printjobs/pricing')->with('message', $on ? 'New print jobs are priced in whole dollars.' : 'New print jobs keep their exact price.');
     }
 
     /**
@@ -1137,6 +1150,8 @@ class Printjobs extends Secure_Controller
         if ($result === null) {
             return $this->response->setJSON(['success' => false, 'message' => 'Unknown process']);
         }
+
+        $result['suggested_price'] = Print_prices::rounded((float) $result['suggested_price']);
 
         return $this->response->setJSON(['success' => true, 'estimate' => $result]);
     }

@@ -7,6 +7,7 @@
  * @var array<string, string> $type_labels
  * @var array $machines
  * @var bool $from_server
+ * @var bool $rounds
  * @var array $material_list
  */
 use App\Libraries\Print_prices;
@@ -32,6 +33,10 @@ use App\Libraries\Print_prices;
 
 <p class="text-muted">Every job gets its price from this list. The closest match wins: the same product or material, how it is printed, the smallest size it fits, then the biggest minimum quantity.</p>
 <?php if ($from_server): ?><div class="alert alert-info">This list comes from the server. Change prices there: a change made here is replaced the next time the list is updated.</div><?php endif; ?>
+<?= form_open('printjobs/save_rounding', ['class' => 'well well-sm', 'style' => 'max-width:640px;']) ?>
+    <label style="font-weight:normal;margin:0;"><input type="checkbox" name="round" value="1" <?= $rounds ? 'checked' : '' ?> onchange="this.form.submit()"> <strong>Round print job prices to whole dollars</strong></label>
+    <div class="text-muted">$7.50 becomes $8 and $7.49 becomes $7. Prices under $0.50 keep their cents. A price somebody types stays as typed, and shop items are never rounded.</div>
+<?= form_close() ?>
 <p><input type="search" class="form-control" id="price_search" placeholder="Search the price list" aria-label="Search the price list" style="max-width:320px;"></p>
 
 <?php foreach ($type_labels as $type => $label): ?>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Libraries;
 
 use App\Models\Printpricing;
+use Config\OSPOS;
 
 /**
  * Works out what a print job costs the customer from the price list: the kind
@@ -16,6 +17,25 @@ class Print_prices
     public const AREA  = 'm2';
     public const METRE = 'metre';
     public const BASES = [self::PIECE => 'Per piece', self::AREA => 'Per square metre', self::METRE => 'Per metre of length (height)'];
+
+    /** Setting: print job prices in whole dollars. On until somebody turns it off. */
+    public const ROUND_SETTING = 'print_round_prices';
+
+    public static function rounds(): bool
+    {
+        return (string) (config(OSPOS::class)->settings[self::ROUND_SETTING] ?? '1') !== '0';
+    }
+
+    /**
+     * A worked-out price in whole dollars: 7.50 becomes 8, 7.49 becomes 7.
+     * Below 0.50 it keeps its cents, because no job may become free.
+     */
+    public static function rounded(float $price): float
+    {
+        $price = round($price, 2);
+
+        return self::rounds() && $price >= 0.5 ? round($price) : $price;
+    }
 
     /**
      * @return array{total: float, unit: float, note: string, problem: string, methods: list<string>, method: string, machine: string} total 0 when there is no price, with the reason in problem
@@ -75,7 +95,11 @@ class Print_prices
             $total = (float) $row->min_charge;
             $note .= ', minimum charge';
         }
-        $total = round($total, 2);
+        $exact = round($total, 2);
+        $total = self::rounded($exact);
+        if ($total !== $exact) {
+            $note = mb_substr($note, 0, 225) . ', rounded from ' . number_format($exact, 2, '.', '');
+        }
 
         return ['total' => $total, 'unit' => round($total / $quantity, 2), 'note' => mb_substr($note, 0, 255), 'problem' => $total > 0 ? '' : 'The price list gives no charge for this job.'] + $about;
     }
