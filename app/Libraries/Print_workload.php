@@ -38,7 +38,7 @@ class Print_workload
     /**
      * Everyone a job can be given to, the best choice first.
      *
-     * @return list<array{id: int, name: string, is_printer: bool, state: string, jobs: int, load: int, done_today: int, current: list<object>, suggested: bool}>
+     * @return list<array{id: int, name: string, is_printer: bool, state: string, jobs: int, load: int, done_today: int, finished: int, current: list<object>, suggested: bool}>
      */
     public function people(): array
     {
@@ -64,7 +64,8 @@ class Print_workload
                 },
                 'jobs'       => count($jobs),
                 'load'       => array_sum(array_map(static fn (object $job): int => (int) ($job->difficulty ?? self::UNSCORED), $jobs)),
-                'done_today' => $done[$id] ?? 0,
+                'done_today' => (int) ($done[$id]->points ?? 0),
+                'finished'   => (int) ($done[$id]->jobs ?? 0),
                 'current'    => $current,
                 'suggested'  => false,
             ];
@@ -145,17 +146,17 @@ class Print_workload
     }
 
     /**
-     * @return array<int, int> points by person
+     * @return array<int, object> points and number of jobs, by person
      */
     private function finishedToday(): array
     {
         $rows = $this->db->table('print_jobs')
-            ->select('COALESCE(NULLIF(assigned_to, 0), accepted_by) AS worker_id, SUM(IFNULL(difficulty, ' . self::UNSCORED . ')) AS points', false)
+            ->select('COALESCE(NULLIF(assigned_to, 0), accepted_by) AS worker_id, SUM(IFNULL(difficulty, ' . self::UNSCORED . ')) AS points, COUNT(*) AS jobs', false)
             ->whereIn('status', Printjob::FINISHED_STATUSES)
             ->where('completed_at >=', date('Y-m-d 00:00:00'))
             ->groupBy('worker_id')
             ->get()->getResult();
 
-        return array_map('intval', array_column($rows, 'points', 'worker_id'));
+        return array_column($rows, null, 'worker_id');
     }
 }

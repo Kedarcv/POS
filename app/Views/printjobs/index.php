@@ -8,6 +8,7 @@ use App\Models\Printjob;
  * @var string $title
  * @var array  $status_counts
  * @var array  $kanban
+ * @var array  $names         worker and client, by job
  * @var int    $active_count
  * @var array  $low_stock
  */
@@ -55,6 +56,8 @@ $next_status = [
     .kanban-card .job-client { color: #0d6efd; font-size: 0.8em; font-weight: 500; }
     .kanban-card .job-deadline { color: #dc3545; font-size: 0.75em; font-weight: 500; }
     .kanban-card .job-machine { color: #6f42c1; font-size: 0.75em; }
+    .kanban-card .job-worker { margin: 4px 0 2px; }
+    .kanban-card .job-worker .label { font-size: 0.9em; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .kanban-card .advance-btn { margin-top: 5px; }
     .stat-card { text-align: center; padding: 12px; border-radius: 6px; background: #fff; border: 1px solid #dee2e6; }
     .stat-card h3 { margin: 0; font-size: 1.8em; font-weight: 700; }
@@ -77,6 +80,9 @@ $next_status = [
                     <i class="glyphicon glyphicon-stats"></i> Performance
                 </a>
                 <?php endif; ?>
+                <a href="<?= base_url('printjobs/completed') ?>" class="btn btn-default btn-sm">
+                    <i class="glyphicon glyphicon-ok"></i> Completed
+                </a>
                 <a href="<?= base_url('printjobs/history') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-list-alt"></i> History
                 </a>
@@ -119,9 +125,10 @@ $next_status = [
 <div class="row" style="margin-bottom: 12px;">
     <div class="col-xs-12">
         <div class="input-group search-box">
-            <input type="text" id="job_search" class="form-control input-sm" placeholder="<?= lang('Printjobs.search_placeholder') ?>">
-            <span class="input-group-addon"><i class="glyphicon glyphicon-search"></i></span>
+            <input type="text" id="job_search" class="form-control input-sm" autocomplete="off" placeholder="<?= lang('Printjobs.search_placeholder') ?>">
+            <span class="input-group-btn"><button type="button" class="btn btn-default btn-sm" id="job_search_clear" aria-label="Clear the search and show every job"><i class="glyphicon glyphicon-search"></i></button></span>
         </div>
+        <p class="text-muted" id="job_search_none" style="margin:6px 0 0;" hidden>No job on the board matches. Older jobs are under <a href="<?= base_url('printjobs/history') ?>">History</a>.</p>
     </div>
 </div>
 
@@ -164,7 +171,7 @@ $next_status = [
         <div class="kanban-column">
             <div class="kanban-header" style="background: <?= $cfg['color'] ?>;">
                 <span><i class="glyphicon <?= $cfg['icon'] ?>"></i> <?= $cfg['label'] ?></span>
-                <span class="badge" style="background: #fff; color: #333;"><?= $status_counts[$st] ?? 0 ?></span>
+                <span class="badge" data-total="<?= $status_counts[$st] ?? 0 ?>" style="background: #fff; color: #333;"><?= $status_counts[$st] ?? 0 ?></span>
             </div>
             <div class="kanban-body" data-status="<?= $st ?>">
                 <?php if (! empty($kanban[$st])): ?>
@@ -173,17 +180,10 @@ $next_status = [
                         $is_whatsapp = ($job->source ?? 'pos') === 'whatsapp';
                         $is_overdue  = ($job->deadline && strtotime($job->deadline) < time() && $st !== 'collected' && $st !== 'ready');
                         $card_class  = $is_overdue || $job->priority === 'urgent' ? 'overdue' : ($is_whatsapp ? 'whatsapp' : '');
-                        $client_name = '';
-                        if (! empty($job->customer_id)) {
-                            foreach ($customers as $c) {
-                                if ((int) $c->person_id === (int) $job->customer_id) {
-                                    $client_name = $c->first_name . ' ' . mb_substr($c->last_name, 0, 1) . '.';
-                                    break;
-                                }
-                            }
-                        }
+                        $client_name = $names[(int) $job->id]['client'] ?? '';
+                        $worker_name = $names[(int) $job->id]['worker'] ?? '';
                         ?>
-                        <div class="kanban-card <?= $card_class ?>" data-id="<?= (int) $job->id ?>" data-href="<?= base_url('printjobs/view/' . $job->id) ?>" data-search="<?= esc(strtolower($job->job_number . ' ' . $client_name . ' ' . ($job->notes ?? '') . ' ' . ($job->material ?? ''))) ?>">
+                        <div class="kanban-card <?= $card_class ?>" data-id="<?= (int) $job->id ?>" data-href="<?= base_url('printjobs/view/' . $job->id) ?>" data-search="<?= esc(strtolower(implode(' ', [$job->job_number, $client_name, $worker_name, $job->client_phone, $job->notes, $job->material, $job->machine, \App\Models\Printjob::typeLabel($job->job_type)]))) ?>">
                             <div class="job-type">
                                 <?= \App\Models\Printjob::typeLabel($job->job_type) ?>
                                 <?php if ($is_whatsapp): ?>
@@ -192,6 +192,7 @@ $next_status = [
                             </div>
                             <div class="job-meta"><a href="<?= base_url('printjobs/view/' . $job->id) ?>"><?= esc($job->job_number) ?></a> &middot; Qty: <?= (int) $job->quantity ?>
                                 <?php if ($job->priority === 'urgent'): ?><span class="label label-danger">Urgent</span><?php endif; ?> <?= view('printjobs/difficulty_badge', ['job' => $job]) ?></div>
+                            <div class="job-worker"><span class="label label-<?= $worker_name !== '' ? 'info' : 'default' ?>"><i class="glyphicon glyphicon-wrench"></i> <?= $worker_name !== '' ? esc($worker_name) : 'Nobody yet' ?></span></div>
                             <?php if ($client_name): ?>
                                 <div class="job-client"><i class="glyphicon glyphicon-user"></i> <?= esc($client_name) ?></div>
                             <?php endif; ?>
@@ -243,12 +244,35 @@ $(document).ready(function() {
     var board = document.getElementById('job_board'), key = 'beamlink_job_board', saved = null;
 
     function filter() {
-        var query = $('#job_search').val().toLowerCase();
-        $('.kanban-card').each(function() {
-            $(this).toggle(String($(this).attr('data-search') || '').indexOf(query) !== -1);
+        var words = $.trim($('#job_search').val()).toLowerCase().split(/\s+/), searching = words[0] !== '', found = 0;
+        $(board).find('.kanban-column').each(function() {
+            var shown = 0, $count = $(this).find('.kanban-header .badge');
+            $(this).find('.kanban-card').each(function() {
+                var text = String($(this).attr('data-search') || '');
+                var match = words.every(function(word) { return text.indexOf(word) !== -1; });
+                $(this).toggle(match);
+                shown += match ? 1 : 0;
+            });
+            found += shown;
+            $count.text(searching ? shown : $count.data('total'));
         });
+        $('#job_search_none').prop('hidden', !searching || found > 0);
+        $('#job_search_clear i').attr('class', 'glyphicon glyphicon-' + (searching ? 'remove' : 'search'));
     }
-    $('#job_search').on('input', filter);
+    // A finished search makes way for the whole board.
+    function clearSearch() {
+        $('#job_search').val('');
+        filter();
+    }
+    $('#job_search').on('input', filter).on('keydown', function(e) {
+        if (e.key === 'Escape') { clearSearch(); }
+    });
+    $('#job_search_clear').on('click', function() {
+        clearSearch();
+        $('#job_search').trigger('focus');
+    });
+    // Browsers put the old search back when somebody returns from a job.
+    window.addEventListener('pageshow', clearSearch);
 
     $(board).on('click', '.kanban-card', function(e) {
         if (!$(e.target).closest('a, button').length) {
@@ -260,7 +284,7 @@ $(document).ready(function() {
     function place() {
         var columns = {};
         $(board).find('.kanban-body').each(function() { columns[$(this).data('status')] = this.scrollTop; });
-        return {left: board.scrollLeft, columns: columns, page: window.pageYOffset, search: $('#job_search').val()};
+        return {left: board.scrollLeft, columns: columns, page: window.pageYOffset};
     }
     function putBack(at) {
         board.scrollLeft = at.left;
@@ -283,8 +307,9 @@ $(document).ready(function() {
                     now.innerHTML = next.innerHTML;
                 }
             });
-            putBack(at);
+            if (moved) { $('#job_search').val(''); }
             filter();
+            putBack(at);
             window.scrollBy(0, board.getBoundingClientRect().top - top);
             if (moved) {
                 var $card = $(board).find('.kanban-card[data-id="' + moved + '"]').addClass('just-moved');
@@ -303,8 +328,6 @@ $(document).ready(function() {
     });
     try { saved = JSON.parse(sessionStorage.getItem(key)); } catch (e) { /* nothing saved */ }
     if (saved) {
-        $('#job_search').val(saved.search);
-        filter();
         putBack(saved);
         window.scrollTo(0, saved.page);
     }

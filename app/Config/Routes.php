@@ -88,6 +88,7 @@ $routes->post('printjobs/assign/(:num)', 'Printjobs::assign/$1');
 $routes->post('printjobs/accept/(:num)', 'Printjobs::accept/$1');
 $routes->get('printjobs/incoming', 'Printjobs::incoming');
 $routes->get('printjobs/history', 'Printjobs::history');
+$routes->get('printjobs/completed', 'Printjobs::completed');
 $routes->get('printjobs/performance', 'Printjobs::performance');
 $routes->post('printjobs/difficulty/(:num)', 'Printjobs::difficulty/$1');
 $routes->post('printjobs/add_material_usage/(:num)', 'Printjobs::addMaterialUsage/$1');

@@ -23,7 +23,7 @@ $looks    = [
     <?php else: ?>
         <div class="table-responsive">
         <table class="table table-condensed" style="margin-bottom:0;">
-            <thead><tr><th>Name</th><th>Now</th><th>Working on</th><th class="text-right">Open jobs</th><th class="text-right" title="The difficulty of their open jobs added up. A job nobody has scored counts as 5.">Load</th></tr></thead>
+            <thead><tr><th>Name</th><th>Now</th><th>Working on</th><th class="text-right">Open jobs</th><th class="text-right">Done today</th><th class="text-right" title="The difficulty of their open jobs added up. A job nobody has scored counts as 5.">Load</th></tr></thead>
             <tbody>
             <?php foreach ($shown as $worker): ?>
                 <tr>
@@ -34,6 +34,7 @@ $looks    = [
                         <?= $worker['current'] === [] ? '<span class="text-muted">Nothing</span>' : '' ?>
                     </td>
                     <td class="text-right"><?= $worker['jobs'] ?></td>
+                    <td class="text-right"><a href="<?= base_url('printjobs/completed?worker=' . $worker['id']) ?>" title="See the jobs <?= esc($worker['name'], 'attr') ?> completed"><?= $worker['finished'] ?> <span class="glyphicon glyphicon-list"></span></a></td>
                     <td class="text-right"><?= $worker['load'] ?></td>
                 </tr>
             <?php endforeach; ?>

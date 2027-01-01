@@ -65,11 +65,12 @@ class Printjob extends Model
     protected $updatedField  = 'updated_at';
 
     /**
-     * PRINT-2026-001, or PRINT-BYO-2026-001 at a branch.
+     * PRINT-2027-0102-001 for the first job on 2 January 2027, or PRINT-BYO-2027-0102-001
+     * at a branch. The count starts again each day; the date keeps every number different.
      */
     public function generateJobNumber(string $branchCode = ''): string
     {
-        $prefix = 'PRINT-' . ($branchCode !== '' ? $branchCode . '-' : '') . date('Y') . '-';
+        $prefix = 'PRINT-' . ($branchCode !== '' ? $branchCode . '-' : '') . date('Y-md') . '-';
 
         return $prefix . str_pad((string) (self::highestNumber($this->db, $this->table, 'job_number', $prefix) + 1), 3, '0', STR_PAD_LEFT);
     }
@@ -208,8 +209,8 @@ class Printjob extends Model
     }
 
     /**
-     * The job a customer's reference stands for. The last digits are enough
-     * while only one unpaid job ends in them.
+     * The job a customer's reference stands for. The last digits, or the date and
+     * the last digits (0102-001), are enough while only one unpaid job ends in them.
      *
      * @throws DomainException when there is none, or more than one
      */
@@ -217,11 +218,12 @@ class Printjob extends Model
     {
         $reference = strtoupper(trim($reference));
         $job       = $reference === '' ? null : $this->where('job_number', $reference)->first();
-        if ($job === null && preg_match('/^\d{1,9}$/', $reference) === 1) {
-            $jobs = $this->where("job_number REGEXP '-0*" . (int) $reference . "$'", null, false)->where('status !=', 'cancelled')
-                ->where('(total_cost > paid_amount OR (total_cost = 0 AND sale_id IS NULL))', null, false)->findAll(2);
+        if ($job === null && preg_match('/^(?:(\d{4})-)?(\d{1,9})$/', $reference, $part) === 1) {
+            $ending = ($part[1] === '' ? '' : '-' . $part[1]) . '-0*' . (int) $part[2] . '$';
+            $jobs   = $this->where("job_number REGEXP '{$ending}'", null, false)->where('status !=', 'cancelled')
+                ->where('(total_cost > paid_amount OR (total_cost = 0 AND sale_id IS NULL))', null, false)->orderBy('id', 'DESC')->findAll(6);
             if (count($jobs) > 1) {
-                throw new DomainException('More than one job ends in ' . $reference . '. Type the whole reference.');
+                throw new DomainException('More than one unpaid job ends in ' . $reference . ': ' . implode(', ', array_column($jobs, 'job_number')) . '. Type the whole reference.');
             }
             $job = $jobs[0] ?? null;
         }
@@ -252,22 +254,82 @@ class Printjob extends Model
     }
 
     /**
-     * The queue a printer operator sees: jobs assigned to them that aren't
-     * finished yet, soonest deadline first (undated jobs sort last).
+     * What somebody still has to work on, in the order of the steps, then the
+     * order the jobs came in.
+     *
+     * @return list<object>
      */
-    public function getAssignedToEmployee(int $employeeId, bool $activeOnly = true): array
+    public function getToDo(int $employeeId): array
     {
-        $builder = $this->where('assigned_to', $employeeId);
+        return $this->where('COALESCE(NULLIF(assigned_to, 0), accepted_by) = ' . $employeeId, null, false)
+            ->whereNotIn('status', [...self::FINISHED_STATUSES, 'cancelled'])
+            ->orderBy("FIELD(status, '" . implode("', '", self::STATUSES) . "')", 'ASC', false)
+            ->orderBy('id', 'ASC')
+            ->findAll();
+    }
 
-        if ($activeOnly) {
-            $builder = $builder->whereNotIn('status', self::CLOSED_STATUSES);
+    /**
+     * Finished jobs in the order they were finished, with whose they were.
+     *
+     * @param int         $employeeId 0 for everyone
+     * @param string|null $from       first day, or null for no limit
+     * @param string|null $to         last day, or null for no limit
+     *
+     * @return list<object>
+     */
+    public function getFinished(int $employeeId, ?string $from, ?string $to, bool $readyOnly = false): array
+    {
+        $worker  = 'COALESCE(NULLIF(j.assigned_to, 0), j.accepted_by, 0)';
+        $builder = $this->db->table($this->table . ' AS j')
+            ->select("j.id, j.job_number, j.job_type, j.quantity, j.notes, j.status, j.accepted_at, j.completed_at, {$worker} AS worker_id, CONCAT(p.first_name, ' ', p.last_name) AS worker_name, CONCAT(c.first_name, ' ', c.last_name) AS customer_name", false)
+            ->join($this->db->prefixTable('people') . ' AS p', "p.person_id = {$worker}", 'left', false)
+            ->join('people AS c', 'c.person_id = j.customer_id', 'left')
+            ->whereIn('j.status', $readyOnly ? ['ready'] : self::FINISHED_STATUSES);
+
+        if ($employeeId > 0) {
+            $builder->where("{$worker} = {$employeeId}", null, false);
+        }
+        if ($from !== null) {
+            $builder->where('j.completed_at >=', $from . ' 00:00:00');
+        }
+        if ($to !== null) {
+            // Ready without a time still has to be collected, so it stays on that list.
+            $builder->groupStart()->where('j.completed_at <=', $to . ' 23:59:59');
+            if ($readyOnly) {
+                $builder->orWhere('j.completed_at', null);
+            }
+            $builder->groupEnd();
         }
 
-        return $builder
-            ->orderBy('deadline IS NULL', 'ASC', false)
-            ->orderBy('deadline', 'ASC')
-            ->orderBy('created_at', 'ASC')
-            ->findAll();
+        return $builder->orderBy('j.completed_at', 'ASC')->orderBy('j.id', 'ASC')->get()->getResult();
+    }
+
+    /**
+     * Who has each job and who it is for, by job.
+     *
+     * @param list<object> $jobs
+     *
+     * @return array<int, array{worker: string, client: string}>
+     */
+    public function names(array $jobs): array
+    {
+        if ($jobs === []) {
+            return [];
+        }
+        $rows = $this->db->table($this->table . ' AS j')
+            ->select("j.id, COALESCE(CONCAT(w.first_name, ' ', w.last_name), l.accepted_by_name, l.assigned_name) AS worker, COALESCE(CONCAT(c.first_name, ' ', c.last_name), l.customer_name) AS client", false)
+            ->join('print_job_links AS l', 'l.print_job_id = j.id', 'left')
+            ->join($this->db->prefixTable('people') . ' AS w', 'w.person_id = COALESCE(NULLIF(j.assigned_to, 0), j.accepted_by)', 'left', false)
+            ->join('people AS c', 'c.person_id = j.customer_id', 'left')
+            ->whereIn('j.id', array_map(static fn (object $job): int => (int) $job->id, $jobs))
+            ->get()->getResult();
+        $names = [];
+
+        foreach ($rows as $row) {
+            $names[(int) $row->id] = ['worker' => trim((string) $row->worker), 'client' => trim((string) $row->client)];
+        }
+
+        return $names;
     }
 
     /**

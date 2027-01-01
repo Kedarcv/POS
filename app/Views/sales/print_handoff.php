@@ -129,7 +129,7 @@ foreach ($cart ?? [] as $item) {
                 <button type="button" class="btn btn-primary pull-right" id="print_new_job"><span class="glyphicon glyphicon-plus"></span> <?= lang('Sales.print_new_job') ?></button>
                 <?= form_open('sales/print_pay', ['id' => 'print_pay_form', 'class' => 'form-inline', 'style' => 'margin-bottom:14px;']) ?>
                     <label for="print_reference"><?= lang('Sales.print_reference') ?></label>
-                    <input class="form-control" id="print_reference" name="reference" maxlength="40" autocomplete="off" placeholder="PRINT-<?= date('Y') ?>-001" required>
+                    <input class="form-control" id="print_reference" name="reference" maxlength="40" autocomplete="off" placeholder="PRINT-<?= date('Y-md') ?>-001" required>
                     <input type="hidden" name="price" id="print_pay_price">
                     <button class="btn btn-success"><?= lang('Sales.print_take_payment') ?></button>
                 <?= form_close() ?>

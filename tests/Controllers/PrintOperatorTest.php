@@ -146,6 +146,70 @@ final class PrintOperatorTest extends CIUnitTestCase
         $this->assertStringContainsString('Payment: PAID', Print_ticket::text($job)['body']);
     }
 
+    public function testEachPersonsWorkIsInOrderAndOnlyTheirOwn(): void
+    {
+        $other = $this->insertEmployee(['username' => 'otherprinter'], ['home', 'printjobs']);
+        $add   = static function (string $number, string $status, int $worker, ?string $finished = null): void {
+            $now = date('Y-m-d H:i:s');
+            db_connect()->table('print_jobs')->insert(['job_number' => $number, 'job_type' => 'banner', 'quantity' => 1, 'status' => $status, 'assigned_to' => $worker, 'accepted_at' => $now, 'completed_at' => $finished, 'created_at' => $now, 'updated_at' => $now]);
+        };
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $add('PRINT-T-QC', 'qc', $this->operator);
+        $add('PRINT-T-NEW', 'pending', $this->operator);
+        $add('PRINT-T-LATE', 'ready', $this->operator, date('Y-m-d 00:00:09'));
+        $add('PRINT-T-EARLY', 'collected', $this->operator, date('Y-m-d 00:00:05'));
+        $add('PRINT-T-OLD', 'ready', $this->operator, $yesterday . ' 10:00:00');
+        $add('PRINT-T-GONE', 'collected', $this->operator, $yesterday . ' 09:00:00');
+        $add('PRINT-T-THEIRS', 'ready', $other, date('Y-m-d 00:00:07'));
+
+        $order = static function (string $html): array {
+            preg_match_all('#<(?:strong|a href="[^"]*printjobs/view/\d+")>(PRINT-T-[A-Z]+)<#', $html, $found);
+
+            return $found[1];
+        };
+        $this->signIn($this->operator);
+        $html = (string) $this->get('printjobs/myjobs')->response()->getBody();
+        $this->assertSame(['PRINT-T-NEW', 'PRINT-T-QC', 'PRINT-T-EARLY', 'PRINT-T-LATE', 'PRINT-T-OLD'], $order($html));
+        $this->assertStringContainsString('Finished today (2)', $html);
+
+        $this->signIn($this->operator);
+        $html = (string) $this->get('printjobs/completed', ['worker' => $other, 'from' => $yesterday, 'to' => date('Y-m-d')])->response()->getBody();
+        $this->assertSame(['PRINT-T-EARLY', 'PRINT-T-LATE', 'PRINT-T-GONE', 'PRINT-T-OLD'], $order($html), 'Only their own, whoever they ask for.');
+        $this->assertStringNotContainsString('name="worker"', $html);
+
+        $this->signIn(1);
+        $this->assertSame(['PRINT-T-THEIRS'], $order((string) $this->get('printjobs/completed', ['worker' => $other])->response()->getBody()));
+        $this->signIn(1);
+        $board = (string) $this->get('printjobs')->response()->getBody();
+        $this->assertMatchesRegularExpression('#PRINT-T-QC</a>.*?job-worker">.*?' . preg_quote($this->nameOf($this->operator), '#') . '#s', $board);
+        $this->assertMatchesRegularExpression('#completed\?worker=' . $this->operator . '"[^>]*>2 #', $board);
+    }
+
+    private function nameOf(int $person): string
+    {
+        $row = db_connect()->table('people')->where('person_id', $person)->get()->getRow();
+
+        return esc(trim($row->first_name . ' ' . $row->last_name));
+    }
+
+    public function testTheCountStartsAgainEachDay(): void
+    {
+        $jobs  = model(\App\Models\Printjob::class);
+        $today = 'PRINT-' . date('Y-md') . '-';
+        $add   = static fn (string $number): bool => db_connect()->table('print_jobs')->insert(['job_number' => $number, 'job_type' => 'banner', 'quantity' => 1, 'status' => 'ready', 'total_cost' => 5, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')]);
+        db_connect()->table('print_jobs')->like('job_number', $today, 'after')->delete();
+        $add('PRINT-' . date('Y') . '-9166');
+        $add('PRINT-' . date('Y-md', strtotime('-1 day')) . '-9012');
+        $this->assertSame($today . '001', $jobs->generateJobNumber());
+        $add($today . '9012');
+        $this->assertSame($today . '9013', $jobs->generateJobNumber());
+
+        $this->assertSame($today . '9012', $jobs->findByReference(date('md') . '-9012')->job_number);
+        $this->assertSame('PRINT-' . date('Y') . '-9166', $jobs->findByReference('9166')->job_number);
+        $this->expectExceptionMessage('More than one unpaid job');
+        $jobs->findByReference('9012');
+    }
+
     public function testTheyMakeTheirOwnJobAndItIsOnTheirList(): void
     {
         $this->signIn($this->operator);

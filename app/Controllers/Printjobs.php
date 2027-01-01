@@ -87,7 +87,7 @@ class Printjobs extends Secure_Controller
         $data['active_count']   = count($activeJobs);
         $data['pipeline_value'] = array_sum(array_column($activeJobs, 'total_cost'));
         $data['low_stock']      = $this->printMaterial->getLowStock();
-        $data['customers']      = $this->customer->get_all()->getResult();
+        $data['names']          = $this->printJob->names(array_merge(...array_values($data['kanban'])));
         $data['incoming']       = $this->printJob->getIncoming();
         $data['person_id']      = $this->personId();
         $data['sees_performance'] = $this->isManager();
@@ -97,17 +97,19 @@ class Printjobs extends Secure_Controller
     }
 
     /**
-     * GET /printjobs/myjobs — An operator's own queue: everything assigned
-     * to them, waiting to be worked, soonest deadline first.
+     * GET /printjobs/myjobs: somebody's own work. What is still to do in the
+     * order of the steps, then what they finished.
      */
     public function myJobs()
     {
         $employeeInfo = $this->employee->get_logged_in_employee_info();
 
         $data['title']            = 'My Print Jobs';
+        $data['person_id']        = (int) $employeeInfo->person_id;
         $data['sees_performance'] = $this->isManager();
-        $data['jobs']   = $this->printJob->getAssignedToEmployee((int) $employeeInfo->person_id);
-        $data['status_counts'] = $this->printJob->getStatusCounts();
+        $data['jobs']             = $this->printJob->getToDo((int) $employeeInfo->person_id);
+        $data['finished']         = $this->printJob->getFinished((int) $employeeInfo->person_id, date('Y-m-d'), date('Y-m-d'));
+        $data['uncollected']      = $this->printJob->getFinished((int) $employeeInfo->person_id, null, date('Y-m-d', strtotime('-1 day')), true);
 
         echo view('printjobs/my_jobs', $data);
     }
@@ -648,6 +650,26 @@ class Printjobs extends Secure_Controller
         $data['events'] = model(Print_job_event::class)->search($data['from'], $data['to'], $data['event'], $data['term']);
 
         return view('printjobs/history', $data);
+    }
+
+    /**
+     * GET /printjobs/completed: finished jobs by day, for one person or everyone.
+     * People who only print see their own, whoever they ask for.
+     */
+    public function completed(): string
+    {
+        $worker = $this->isPrintOperator ? $this->personId() : max(0, (int) $this->request->getGet('worker'));
+        $from   = $this->dateFrom('from', date('Y-m-d'));
+        $to     = $this->dateFrom('to', date('Y-m-d'));
+
+        return view('printjobs/completed', [
+            'title'  => $this->isPrintOperator ? 'My completed jobs' : 'Completed jobs',
+            'from'   => $from,
+            'to'     => $to,
+            'worker' => $worker,
+            'people' => $this->isPrintOperator ? [] : array_column((new Print_workload())->people(), 'name', 'id'),
+            'jobs'   => $this->printJob->getFinished($worker, $from, $to),
+        ]);
     }
 
     /**

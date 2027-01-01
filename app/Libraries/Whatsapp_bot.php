@@ -39,7 +39,7 @@ class Whatsapp_bot
             in_array($said, ['', 'menu', 'hi', 'hello', 'hey', 'help', 'start', '0', 'good morning', 'good afternoon'], true)                                                              => $this->menu(),
             $said === '1' || in_array($said, ['stock', 'products', 'shop'], true)                                                                                                          => 'Type the name of what you are looking for, for example *vinyl* or *A4 paper*, and I will check our stock.',
             $said === '2' || preg_match('/\b(about|location|address|where|contact|phone|email|open|hours|services|print|printing|beamlink)\b/', $said) === 1 && $this->words($said) === [] => $this->about(),
-            $said === '3' || in_array($said, ['status', 'my job', 'job'], true)                                                                                                            => 'Send me your job number, for example *PRINT-2026-012*. It is on your ticket.',
+            $said === '3' || in_array($said, ['status', 'my job', 'job'], true)                                                                                                            => 'Send me your job number, for example *PRINT-' . date('Y-md') . '-012*. It is on your ticket.',
             default                                                                                                                                                                        => $this->stock($text),
         };
     }

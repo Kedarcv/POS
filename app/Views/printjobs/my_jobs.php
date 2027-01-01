@@ -3,11 +3,13 @@
 use App\Models\Printjob;
 
 /**
- * My Print Jobs — an operator's own queue, jobs assigned to them and still
- * waiting to be worked, soonest deadline first.
+ * Somebody's own work: what is still to do, what they finished today, and what
+ * is ready from earlier days and not collected.
  *
- * @var string $title
- * @var array  $jobs
+ * @var string       $title
+ * @var list<object> $jobs        still to do
+ * @var list<object> $finished    today
+ * @var list<object> $uncollected
  */
 $status_config = [
     'pending'    => ['label' => 'Pending', 'color' => '#94a3b8', 'icon' => 'glyphicon-time'],
@@ -49,13 +51,14 @@ $next_status = [
             <a href="<?= base_url('printjobs/mine') ?>" class="btn btn-success"><i class="glyphicon glyphicon-plus"></i> <?= lang('Printjobs.new_job') ?></a>
             <?php endif; ?>
         </div>
-        <p class="text-muted" style="margin-top: 4px;">Jobs assigned to you, waiting to be worked — soonest deadline first.</p>
+        <p class="text-muted" style="margin-top: 4px;">Your jobs in order: pending first, then each step up to quality check. Finished jobs are below with their times.</p>
     </div>
 </div>
 
+<h4>To do (<?= count($jobs) ?>)</h4>
 <?php if (empty($jobs)): ?>
     <div class="alert alert-info text-center">
-        <i class="glyphicon glyphicon-ok-sign"></i> Nothing assigned to you right now.
+        <i class="glyphicon glyphicon-ok-sign"></i> Nothing waiting for you right now.
     </div>
 <?php else: ?>
     <div class="row" id="my_jobs_list">
@@ -113,6 +116,24 @@ $next_status = [
             </div>
         <?php endforeach; ?>
     </div>
+<?php endif; ?>
+
+<div class="panel panel-success" id="finished_today">
+    <div class="panel-heading">
+        <a href="<?= base_url('printjobs/completed' . ($is_print_operator ? '' : '?worker=' . (int) $person_id)) ?>" class="btn btn-default btn-xs pull-right"><span class="glyphicon glyphicon-calendar"></span> Other days</a>
+        <strong>Finished today (<?= count($finished) ?>)</strong>
+    </div>
+    <?php if ($finished === []): ?>
+        <div class="panel-body text-muted">Nothing finished yet today. The count starts again each day.</div>
+    <?php else: ?>
+        <?= view('printjobs/finished_table', ['jobs' => $finished, 'show_who' => false]) ?>
+    <?php endif; ?>
+</div>
+<?php if ($uncollected !== []): ?>
+<div class="panel panel-default" id="uncollected">
+    <div class="panel-heading"><strong>Ready from earlier days, not collected yet (<?= count($uncollected) ?>)</strong></div>
+    <?= view('printjobs/finished_table', ['jobs' => $uncollected, 'show_who' => false]) ?>
+</div>
 <?php endif; ?>
 
 <script type="text/javascript">
