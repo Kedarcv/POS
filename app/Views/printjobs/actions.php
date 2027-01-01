@@ -97,7 +97,7 @@
         $('#job_note_modal').modal('show');
     });
 
-    if ($('#incoming_jobs').length) {
+    if ($('#incoming_jobs, #my_jobs').length) {
         var known = null;
         setInterval(function () {
             if ($('.modal.in').length || document.hidden || window.beamlinkAlertOpen || $(document.activeElement).is('select')) { return; }

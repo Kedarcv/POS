@@ -6,10 +6,9 @@ use App\Models\Printjob;
  * Print Jobs Dashboard — Kanban Board for Printing Team
  *
  * @var string $title
- * @var array  $status_counts
- * @var array  $kanban
+ * @var array  $board         Printjob::getBoard()
+ * @var array  $day           Printjob::getDay()
  * @var array  $names         worker and client, by job
- * @var int    $active_count
  * @var array  $low_stock
  */
 $status_config = [
@@ -59,6 +58,7 @@ $next_status = [
     .kanban-card .job-worker { margin: 4px 0 2px; }
     .kanban-card .job-worker .label { font-size: 0.9em; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .kanban-card .advance-btn { margin-top: 5px; }
+    .earlier-heading { margin: 10px 0 6px; padding: 4px 6px; font-size: 0.75em; font-weight: 700; text-transform: uppercase; color: #b02a37; background: #fdecee; border-radius: 3px; }
     .stat-card { text-align: center; padding: 12px; border-radius: 6px; background: #fff; border: 1px solid #dee2e6; }
     .stat-card h3 { margin: 0; font-size: 1.8em; font-weight: 700; }
     .stat-card small { color: #6c757d; }
@@ -80,9 +80,6 @@ $next_status = [
                     <i class="glyphicon glyphicon-stats"></i> Performance
                 </a>
                 <?php endif; ?>
-                <a href="<?= base_url('printjobs/completed') ?>" class="btn btn-default btn-sm">
-                    <i class="glyphicon glyphicon-ok"></i> Completed
-                </a>
                 <a href="<?= base_url('printjobs/history') ?>" class="btn btn-default btn-sm">
                     <i class="glyphicon glyphicon-list-alt"></i> History
                 </a>
@@ -132,37 +129,26 @@ $next_status = [
     </div>
 </div>
 
-<!-- Stats Row -->
+<!-- How the day is going -->
+<?php
+$figures = [
+    ['New today', $day['new'], ''],
+    ['Backlog from earlier days', $day['backlog'], $day['backlog'] > 0 ? 'low-stock-alert' : ''],
+    ['Finished today', $day['finished'], ''],
+    ['Ready for collection', $day['ready'], ''],
+    $is_print_operator ? ['Waiting to be accepted', count($incoming), ''] : ['Value of open jobs', to_currency($pipeline_value ?? 0), ''],
+    ['Low stock items', count($low_stock), count($low_stock) > 0 ? 'low-stock-alert' : ''],
+];
+?>
 <div class="row" id="job_stats" style="margin-bottom: 12px;">
-    <div class="col-xs-3">
-        <div class="stat-card">
-            <h3><?= $active_count ?></h3>
-            <small>Active Jobs</small>
+    <?php foreach ($figures as [$label, $figure, $look]): ?>
+    <div class="col-xs-6 col-sm-4 col-md-2" style="margin-bottom:8px;">
+        <div class="stat-card <?= $look ?>">
+            <h3 <?= $look !== '' ? 'style="color:#dc3545;"' : '' ?>><?= $figure ?></h3>
+            <small><?= $label ?></small>
         </div>
     </div>
-    <div class="col-xs-3">
-        <div class="stat-card">
-            <h3><?= $status_counts['ready'] ?? 0 ?></h3>
-            <small>Ready for Collection</small>
-        </div>
-    </div>
-    <div class="col-xs-3">
-        <div class="stat-card">
-            <?php if (! $is_print_operator): ?>
-            <h3><?= to_currency($pipeline_value ?? 0) ?></h3>
-            <small>Pipeline Value</small>
-            <?php else: ?>
-            <h3><?= count($incoming) ?></h3>
-            <small>Waiting to be accepted</small>
-            <?php endif; ?>
-        </div>
-    </div>
-    <div class="col-xs-3">
-        <div class="stat-card <?= count($low_stock) > 0 ? 'low-stock-alert' : '' ?>">
-            <h3 style="<?= count($low_stock) > 0 ? 'color:#dc3545;' : '' ?>"><?= count($low_stock) ?></h3>
-            <small>Low Stock Items</small>
-        </div>
-    </div>
+    <?php endforeach; ?>
 </div>
 
 <!-- Kanban Board -->
@@ -171,11 +157,15 @@ $next_status = [
         <div class="kanban-column">
             <div class="kanban-header" style="background: <?= $cfg['color'] ?>;">
                 <span><i class="glyphicon <?= $cfg['icon'] ?>"></i> <?= $cfg['label'] ?></span>
-                <span class="badge" data-total="<?= $status_counts[$st] ?? 0 ?>" style="background: #fff; color: #333;"><?= $status_counts[$st] ?? 0 ?></span>
+                <span>
+                    <?php if ($board[$st]['earlier'] !== []): ?><span class="badge earlier-count" style="background:#dc3545;" title="From earlier days">+<?= count($board[$st]['earlier']) ?></span><?php endif; ?>
+                    <span class="badge today-count" data-total="<?= count($board[$st]['today']) ?>" style="background: #fff; color: #333;" title="Today"><?= count($board[$st]['today']) ?></span>
+                </span>
             </div>
             <div class="kanban-body" data-status="<?= $st ?>">
-                <?php if (! empty($kanban[$st])): ?>
-                    <?php foreach ($kanban[$st] as $job): ?>
+                <?php foreach ($board[$st] as $when => $jobs): ?>
+                    <?php if ($when === 'earlier' && $jobs !== []): ?><div class="earlier-heading"><?= $st === 'ready' ? 'Not collected, earlier days' : 'Backlog, earlier days' ?> (<?= count($jobs) ?>)</div><?php endif; ?>
+                    <?php foreach ($jobs as $job): ?>
                         <?php
                         $is_whatsapp = ($job->source ?? 'pos') === 'whatsapp';
                         $is_overdue  = ($job->deadline && strtotime($job->deadline) < time() && $st !== 'collected' && $st !== 'ready');
@@ -233,7 +223,8 @@ $next_status = [
                             <?php endif; ?>
                         </div>
                     <?php endforeach; ?>
-                <?php endif; ?>
+                <?php endforeach; ?>
+                <?php if ($st === 'collected'): ?><p class="text-center"><a href="<?= base_url('printjobs/history') ?>">Earlier days are in History</a></p><?php endif; ?>
             </div>
         </div>
     <?php endforeach; ?>
@@ -246,7 +237,7 @@ $(document).ready(function() {
     function filter() {
         var words = $.trim($('#job_search').val()).toLowerCase().split(/\s+/), searching = words[0] !== '', found = 0;
         $(board).find('.kanban-column').each(function() {
-            var shown = 0, $count = $(this).find('.kanban-header .badge');
+            var shown = 0, $count = $(this).find('.today-count');
             $(this).find('.kanban-card').each(function() {
                 var text = String($(this).attr('data-search') || '');
                 var match = words.every(function(word) { return text.indexOf(word) !== -1; });
@@ -254,6 +245,8 @@ $(document).ready(function() {
                 shown += match ? 1 : 0;
             });
             found += shown;
+            // While searching, one number for what was found and no headings.
+            $(this).find('.earlier-count, .earlier-heading').toggle(!searching);
             $count.text(searching ? shown : $count.data('total'));
         });
         $('#job_search_none').prop('hidden', !searching || found > 0);

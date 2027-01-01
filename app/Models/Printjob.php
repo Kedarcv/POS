@@ -95,37 +95,46 @@ class Printjob extends Model
             ->findAll();
     }
 
-    public function getStatusCounts(): array
+    /**
+     * The board for today, by step. Each step has today's jobs and what was left
+     * from earlier days. A job belongs to the day it came in until it is ready,
+     * then to the day it was finished. Collected jobs stay for the day they were
+     * collected; after that they are only in the history.
+     *
+     * @return array<string, array{today: list<object>, earlier: list<object>}>
+     */
+    public function getBoard(): array
     {
-        $builder = $this->builder();
-        $rows    = $builder->select('status, COUNT(*) as count')
-            ->groupBy('status')
-            ->get()->getResult();
-
-        $counts = array_fill_keys(self::STATUSES, 0);
-
-        foreach ($rows as $row) {
-            $counts[$row->status] = (int) $row->count;
-        }
-
-        return $counts;
-    }
-
-    public function getKanbanData(): array
-    {
-        // Finished jobs leave the board after two weeks; the history page keeps them.
-        $jobs = $this->groupStart()
-            ->whereNotIn('status', self::CLOSED_STATUSES)
-            ->orWhere('updated_at >=', date('Y-m-d H:i:s', strtotime('-14 days')))
-            ->groupEnd()
-            ->orderBy('created_at', 'ASC')->findAll();
-        $kanban = array_fill_keys(self::STATUSES, []);
+        $today = date('Y-m-d 00:00:00');
+        $left  = "(SELECT MAX(e.created_at) FROM {$this->db->prefixTable('print_job_events')} AS e WHERE e.print_job_id = j.id AND e.to_status = 'collected')";
+        $jobs  = $this->db->table($this->table . ' AS j')->select('j.*')
+            ->whereNotIn('j.status', self::CLOSED_STATUSES)
+            ->orWhere("(j.status = 'collected' AND COALESCE({$left}, j.updated_at) >= '{$today}')", null, false)
+            ->orderBy('j.id', 'ASC')->get()->getResult();
+        $board = array_fill_keys(array_diff(self::STATUSES, ['cancelled']), ['today' => [], 'earlier' => []]);
 
         foreach ($jobs as $job) {
-            $kanban[$job->status][] = $job;
+            $isToday                                                 = $job->status === 'collected' || ($job->status === 'ready' ? (string) $job->completed_at : $job->created_at) >= $today;
+            $board[$job->status][$isToday ? 'today' : 'earlier'][] = $job;
         }
 
-        return $kanban;
+        return $board;
+    }
+
+    /**
+     * How the day is going: what came in, what was finished, what is left over
+     * from earlier days and what is waiting for its customer.
+     *
+     * @return array{new: int, finished: int, backlog: int, ready: int}
+     */
+    public function getDay(): array
+    {
+        $today = date('Y-m-d 00:00:00');
+        $row   = $this->db->table($this->table)->select("SUM(created_at >= '{$today}' AND status <> 'cancelled') AS new_jobs,
+            SUM(status IN ('ready', 'collected') AND completed_at >= '{$today}') AS finished,
+            SUM(created_at < '{$today}' AND status NOT IN ('ready', 'collected', 'cancelled')) AS backlog, SUM(status = 'ready') AS ready", false)->get()->getRow();
+
+        return ['new' => (int) $row->new_jobs, 'finished' => (int) $row->finished, 'backlog' => (int) $row->backlog, 'ready' => (int) $row->ready];
     }
 
     /**
@@ -157,7 +166,7 @@ class Printjob extends Model
      *
      * @return list<object>
      */
-    public function getTillQueue(int $limit = 60): array
+    public function getTillQueue(int $limit = 1000): array
     {
         return $this->db->table($this->table . ' AS j')
             ->select("j.id, j.job_number, j.job_type, j.material, j.print_method, j.quantity, j.status, j.priority, j.difficulty, j.deadline, j.accepted_at, j.created_at, j.sale_id, j.total_cost, j.paid_amount, j.price_source, j.design_fee, j.design_note, IF(j.design_asks > j.design_answers, 1, 0) AS design_waiting, IFNULL(l.is_origin, 1) AS taken_here,
@@ -232,13 +241,13 @@ class Printjob extends Model
     }
 
     /**
-     * Changes whenever a job is added or moves on, so an open page knows it is out of date.
+     * Changes whenever a job is added or moves on, and at midnight, so an open page knows it is out of date.
      */
     public function stamp(): string
     {
         $row = $this->db->table($this->table)->select('COUNT(*) AS jobs, MAX(updated_at) AS latest, SUM(CRC32(CONCAT(id, status, IFNULL(assigned_to, 0), paid_amount, design_asks, design_answers))) AS state')->get()->getRow();
 
-        return md5("{$row->jobs} {$row->latest} {$row->state}");
+        return md5(date('Y-m-d') . " {$row->jobs} {$row->latest} {$row->state}");
     }
 
     public function getActiveJobs(): array
@@ -274,10 +283,11 @@ class Printjob extends Model
      * @param int         $employeeId 0 for everyone
      * @param string|null $from       first day, or null for no limit
      * @param string|null $to         last day, or null for no limit
+     * @param string      $term       part of the number, notes, phone number or customer's name
      *
      * @return list<object>
      */
-    public function getFinished(int $employeeId, ?string $from, ?string $to, bool $readyOnly = false): array
+    public function getFinished(int $employeeId, ?string $from, ?string $to, bool $readyOnly = false, string $term = ''): array
     {
         $worker  = 'COALESCE(NULLIF(j.assigned_to, 0), j.accepted_by, 0)';
         $builder = $this->db->table($this->table . ' AS j')
@@ -288,6 +298,10 @@ class Printjob extends Model
 
         if ($employeeId > 0) {
             $builder->where("{$worker} = {$employeeId}", null, false);
+        }
+        if ($term !== '') {
+            $builder->groupStart()->like('j.job_number', $term)->orLike('j.notes', $term)->orLike('j.client_phone', $term)
+                ->orWhere("CONCAT(c.first_name, ' ', c.last_name) LIKE " . $this->db->escape('%' . $this->db->escapeLikeString($term) . '%') . " ESCAPE '!'", null, false)->groupEnd();
         }
         if ($from !== null) {
             $builder->where('j.completed_at >=', $from . ' 00:00:00');

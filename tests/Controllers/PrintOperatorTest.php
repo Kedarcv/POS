@@ -95,7 +95,7 @@ final class PrintOperatorTest extends CIUnitTestCase
         $this->post("printjobs/difficulty/{$id}", ['difficulty' => '10']);
         $this->assertSame(8, (int) db_connect()->table('print_jobs')->where('id', $id)->get()->getRow()->difficulty);
 
-        foreach (['printjobs/mine', 'printjobs', "printjobs/view/{$id}", 'printjobs/myjobs', 'printjobs/history', 'printjobs/materials', 'printjobs/clients', 'printjobs/printer', "printjobs/slip/{$id}", 'machines'] as $page) {
+        foreach (['printjobs/mine', 'printjobs', "printjobs/view/{$id}", 'printjobs/myjobs', 'printjobs/history', 'printjobs/log', 'printjobs/materials', 'printjobs/clients', 'printjobs/printer', "printjobs/slip/{$id}", 'machines'] as $page) {
             $this->signIn($this->operator);
             $result = $this->get($page);
             $result->assertStatus(200);
@@ -154,6 +154,8 @@ final class PrintOperatorTest extends CIUnitTestCase
             db_connect()->table('print_jobs')->insert(['job_number' => $number, 'job_type' => 'banner', 'quantity' => 1, 'status' => $status, 'assigned_to' => $worker, 'accepted_at' => $now, 'completed_at' => $finished, 'created_at' => $now, 'updated_at' => $now]);
         };
         $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $add('PRINT-T-STUCK', 'printing', $this->operator);
+        db_connect()->table('print_jobs')->where('job_number', 'PRINT-T-STUCK')->update(['created_at' => $yesterday . ' 08:00:00']);
         $add('PRINT-T-QC', 'qc', $this->operator);
         $add('PRINT-T-NEW', 'pending', $this->operator);
         $add('PRINT-T-LATE', 'ready', $this->operator, date('Y-m-d 00:00:09'));
@@ -169,20 +171,73 @@ final class PrintOperatorTest extends CIUnitTestCase
         };
         $this->signIn($this->operator);
         $html = (string) $this->get('printjobs/myjobs')->response()->getBody();
-        $this->assertSame(['PRINT-T-NEW', 'PRINT-T-QC', 'PRINT-T-EARLY', 'PRINT-T-LATE', 'PRINT-T-OLD'], $order($html));
+        $this->assertSame(['PRINT-T-NEW', 'PRINT-T-QC', 'PRINT-T-STUCK', 'PRINT-T-EARLY', 'PRINT-T-LATE', 'PRINT-T-OLD'], $order($html), 'Today in step order, then the backlog, then what is finished.');
+        $this->assertStringContainsString('Today (2)', $html);
+        $this->assertStringContainsString('Backlog: not finished on earlier days (1)', $html);
         $this->assertStringContainsString('Finished today (2)', $html);
 
         $this->signIn($this->operator);
-        $html = (string) $this->get('printjobs/completed', ['worker' => $other, 'from' => $yesterday, 'to' => date('Y-m-d')])->response()->getBody();
+        $html = (string) $this->get('printjobs/history', ['worker' => $other, 'from' => $yesterday, 'to' => date('Y-m-d')])->response()->getBody();
         $this->assertSame(['PRINT-T-EARLY', 'PRINT-T-LATE', 'PRINT-T-GONE', 'PRINT-T-OLD'], $order($html), 'Only their own, whoever they ask for.');
         $this->assertStringNotContainsString('name="worker"', $html);
 
         $this->signIn(1);
-        $this->assertSame(['PRINT-T-THEIRS'], $order((string) $this->get('printjobs/completed', ['worker' => $other])->response()->getBody()));
+        $this->assertSame(['PRINT-T-THEIRS'], $order((string) $this->get('printjobs/history', ['worker' => $other])->response()->getBody()));
         $this->signIn(1);
         $board = (string) $this->get('printjobs')->response()->getBody();
         $this->assertMatchesRegularExpression('#PRINT-T-QC</a>.*?job-worker">.*?' . preg_quote($this->nameOf($this->operator), '#') . '#s', $board);
-        $this->assertMatchesRegularExpression('#completed\?worker=' . $this->operator . '"[^>]*>2 #', $board);
+        $this->assertMatchesRegularExpression('#history\?worker=' . $this->operator . '&from=[^>]*>2 #', html_entity_decode($board));
+    }
+
+    public function testANewDayStartsAnEmptyBoardWithTheBacklogMarked(): void
+    {
+        $db = db_connect();
+        $db->table('print_jobs')->update(['status' => 'cancelled'], '1 = 1');
+        $yesterday = date('Y-m-d', strtotime('-1 day')) . ' 10:00:00';
+        $now       = date('Y-m-d H:i:s');
+        $add       = static function (string $number, string $status, string $made, ?string $finished, ?string $collected = null) use ($db, $now): void {
+            // Paid for just now, so touched today whatever day it belongs to.
+            $db->table('print_jobs')->insert(['job_number' => $number, 'job_type' => 'banner', 'quantity' => 1, 'status' => $status, 'created_at' => $made, 'updated_at' => $now, 'completed_at' => $finished]);
+            if ($collected !== null) {
+                $db->table('print_job_events')->insert(['print_job_id' => $db->insertID(), 'job_number' => $number, 'event' => 'status', 'to_status' => 'collected', 'created_at' => $collected]);
+            }
+        };
+        $add('OPEN-NEW', 'printing', $now, null);
+        $add('OPEN-OLD', 'printing', $yesterday, null);
+        $add('READY-NEW', 'ready', $yesterday, $now);
+        $add('READY-OLD', 'ready', $yesterday, $yesterday);
+        $add('GONE-NEW', 'collected', $yesterday, $yesterday, $now);
+        $add('GONE-OLD', 'collected', $yesterday, $yesterday, $yesterday);
+
+        $jobs  = model(\App\Models\Printjob::class);
+        $shown = array_map(static fn (array $step): array => [array_column($step['today'], 'job_number'), array_column($step['earlier'], 'job_number')], $jobs->getBoard());
+        $this->assertSame([['OPEN-NEW'], ['OPEN-OLD']], $shown['printing']);
+        $this->assertSame([['READY-NEW'], ['READY-OLD']], $shown['ready']);
+        $this->assertSame([['GONE-NEW'], []], $shown['collected']);
+        $this->assertSame(['new' => 1, 'finished' => 1, 'backlog' => 1, 'ready' => 2], $jobs->getDay());
+
+        $this->signIn(1);
+        $board = (string) $this->get('printjobs')->response()->getBody();
+        $this->assertStringContainsString('Backlog, earlier days (1)', $board);
+        $this->assertStringContainsString('Not collected, earlier days (1)', $board);
+        $this->assertStringNotContainsString('GONE-OLD', $board);
+        $this->signIn(1);
+        $history = (string) $this->get('printjobs/history', ['q' => 'GONE'])->response()->getBody();
+        $this->assertStringContainsString('GONE-OLD', $history);
+        $this->assertStringNotContainsString('READY-OLD', $history);
+        $customer = $db->table('people')->select('person_id, first_name, last_name')->where('person_id', 1)->get()->getRow();
+        $db->table('print_jobs')->where('job_number', 'READY-NEW')->update(['customer_id' => 1]);
+        $found = array_column($jobs->getFinished(0, null, null, false, $customer->first_name . ' ' . $customer->last_name), 'job_number');
+        $this->assertSame(['READY-NEW'], $found);
+        $this->assertSame([], $jobs->getFinished(0, null, null, false, "x' OR 1=1 %_!"));
+
+        // A pile of uncollected jobs must not push open ones off the till's list.
+        $pile = [];
+        for ($i = 0; $i < 70; $i++) {
+            $pile[] = ['job_number' => 'PILE-' . $i, 'job_type' => 'banner', 'quantity' => 1, 'status' => 'ready', 'created_at' => $now, 'updated_at' => $now];
+        }
+        $db->table('print_jobs')->insertBatch($pile);
+        $this->assertContains('OPEN-OLD', array_column($jobs->getTillQueue(), 'job_number'));
     }
 
     private function nameOf(int $person): string

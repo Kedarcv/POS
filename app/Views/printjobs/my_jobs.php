@@ -3,11 +3,12 @@
 use App\Models\Printjob;
 
 /**
- * Somebody's own work: what is still to do, what they finished today, and what
- * is ready from earlier days and not collected.
+ * Somebody's own work: today's jobs, the backlog from earlier days, what they
+ * finished today, and what is ready from earlier days and not collected.
  *
  * @var string       $title
- * @var list<object> $jobs        still to do
+ * @var list<object> $today       still to do, came in today
+ * @var list<object> $backlog     still to do, from earlier days
  * @var list<object> $finished    today
  * @var list<object> $uncollected
  */
@@ -51,17 +52,19 @@ $next_status = [
             <a href="<?= base_url('printjobs/mine') ?>" class="btn btn-success"><i class="glyphicon glyphicon-plus"></i> <?= lang('Printjobs.new_job') ?></a>
             <?php endif; ?>
         </div>
-        <p class="text-muted" style="margin-top: 4px;">Your jobs in order: pending first, then each step up to quality check. Finished jobs are below with their times.</p>
+        <p class="text-muted" style="margin-top: 4px;">In order: pending first, then each step up to quality check. A new day starts a new count; finished jobs move to History.</p>
     </div>
 </div>
 
-<h4>To do (<?= count($jobs) ?>)</h4>
-<?php if (empty($jobs)): ?>
-    <div class="alert alert-info text-center">
-        <i class="glyphicon glyphicon-ok-sign"></i> Nothing waiting for you right now.
-    </div>
-<?php else: ?>
-    <div class="row" id="my_jobs_list">
+<div id="my_jobs">
+<h4>Today (<?= count($today) ?>)</h4>
+<?php if ($today === []): ?>
+    <p class="text-muted">No new jobs waiting for you today.</p>
+<?php endif; ?>
+<?php foreach (['' => $today, 'Backlog: not finished on earlier days' => $backlog] as $heading => $jobs): ?>
+    <?php if ($jobs === []) { continue; } ?>
+    <?php if ($heading !== ''): ?><h4 class="text-danger" id="my_backlog"><?= $heading ?> (<?= count($jobs) ?>)</h4><?php endif; ?>
+    <div class="row my-jobs-list">
         <?php foreach ($jobs as $job): ?>
             <?php
             $cfg = $status_config[$job->status] ?? ['label' => ucfirst($job->status), 'color' => '#94a3b8', 'icon' => 'glyphicon-question-sign'];
@@ -84,6 +87,7 @@ $next_status = [
                                 &middot; <i class="glyphicon glyphicon-cog"></i> <?= esc($job->machine) ?>
                             <?php endif; ?>
                         </div>
+                        <div style="font-size: 85%; color:#777;"><i class="glyphicon glyphicon-log-in"></i> Came in <?= date('j M, H:i', strtotime($job->created_at)) ?></div>
                         <?= view('printjobs/difficulty_badge', ['job' => $job]) ?>
                         <?php if (! $is_print_operator && $job->accepted_at !== null && ! in_array($job->status, \App\Models\Printjob::FINISHED_STATUSES, true)): ?>
                             <button type="button" class="btn btn-xs btn-default score-job" data-id="<?= (int) $job->id ?>"><?= $job->difficulty === null ? 'How hard is it?' : 'Change score' ?></button>
@@ -116,11 +120,11 @@ $next_status = [
             </div>
         <?php endforeach; ?>
     </div>
-<?php endif; ?>
+<?php endforeach; ?>
 
 <div class="panel panel-success" id="finished_today">
     <div class="panel-heading">
-        <a href="<?= base_url('printjobs/completed' . ($is_print_operator ? '' : '?worker=' . (int) $person_id)) ?>" class="btn btn-default btn-xs pull-right"><span class="glyphicon glyphicon-calendar"></span> Other days</a>
+        <a href="<?= base_url('printjobs/history' . ($is_print_operator ? '' : '?worker=' . (int) $person_id)) ?>" class="btn btn-default btn-xs pull-right"><span class="glyphicon glyphicon-list-alt"></span> History</a>
         <strong>Finished today (<?= count($finished) ?>)</strong>
     </div>
     <?php if ($finished === []): ?>
@@ -136,14 +140,27 @@ $next_status = [
 </div>
 <?php endif; ?>
 
+</div>
+
 <script type="text/javascript">
-    $(document).ready(function() {
-        $('.my-job-card').click(function(e) {
-            if (!$(e.target).hasClass('btn') && !$(e.target).hasClass('btn-advance-status') && !$(e.target).closest('a').length) {
-                window.location = '<?= base_url('printjobs/view/') ?>' + $(this).data('id');
-            }
-        });
+$(document).ready(function() {
+    $('#my_jobs').on('click', '.my-job-card', function(e) {
+        if (!$(e.target).closest('a, button').length) {
+            window.location = '<?= base_url('printjobs/view/') ?>' + $(this).data('id');
+        }
     });
+    // New and moved jobs show without loading the page again.
+    window.refreshJobs = function() {
+        return $.get(window.location.href).then(function(html) {
+            var next = new DOMParser().parseFromString(html, 'text/html').getElementById('my_jobs');
+            if (!next) {
+                window.location.reload();
+                return;
+            }
+            document.getElementById('my_jobs').innerHTML = next.innerHTML;
+        });
+    };
+});
 </script>
 
 <?= view('printjobs/actions') ?>

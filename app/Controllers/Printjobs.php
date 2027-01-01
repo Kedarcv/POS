@@ -81,13 +81,12 @@ class Printjobs extends Secure_Controller
     public function index()
     {
         $data['title']          = lang('Printjobs.title');
-        $data['status_counts']  = $this->printJob->getStatusCounts();
-        $data['kanban']         = $this->printJob->getKanbanData();
+        $data['board']          = $this->printJob->getBoard();
+        $data['day']            = $this->printJob->getDay();
         $activeJobs             = $this->printJob->getActiveJobs();
-        $data['active_count']   = count($activeJobs);
         $data['pipeline_value'] = array_sum(array_column($activeJobs, 'total_cost'));
         $data['low_stock']      = $this->printMaterial->getLowStock();
-        $data['names']          = $this->printJob->names(array_merge(...array_values($data['kanban'])));
+        $data['names']          = $this->printJob->names(array_merge(...array_merge(...array_map(array_values(...), array_values($data['board'])))));
         $data['incoming']       = $this->printJob->getIncoming();
         $data['person_id']      = $this->personId();
         $data['sees_performance'] = $this->isManager();
@@ -107,7 +106,10 @@ class Printjobs extends Secure_Controller
         $data['title']            = 'My Print Jobs';
         $data['person_id']        = (int) $employeeInfo->person_id;
         $data['sees_performance'] = $this->isManager();
-        $data['jobs']             = $this->printJob->getToDo((int) $employeeInfo->person_id);
+        $toDo                     = $this->printJob->getToDo((int) $employeeInfo->person_id);
+        $isToday                  = static fn (object $job): bool => $job->created_at >= date('Y-m-d 00:00:00');
+        $data['today']            = array_values(array_filter($toDo, $isToday));
+        $data['backlog']          = array_values(array_filter($toDo, static fn (object $job): bool => ! $isToday($job)));
         $data['finished']         = $this->printJob->getFinished((int) $employeeInfo->person_id, date('Y-m-d'), date('Y-m-d'));
         $data['uncollected']      = $this->printJob->getFinished((int) $employeeInfo->person_id, null, date('Y-m-d', strtotime('-1 day')), true);
 
@@ -636,12 +638,12 @@ class Printjobs extends Secure_Controller
     }
 
     /**
-     * GET /printjobs/history — every action on every job
+     * GET /printjobs/log: every action on every job
      */
-    public function history(): string
+    public function log(): string
     {
         $data = [
-            'title' => 'Print job history',
+            'title' => 'Every action on print jobs',
             'from'  => $this->dateFrom('from', date('Y-m-d', strtotime('-30 days'))),
             'to'    => $this->dateFrom('to', date('Y-m-d')),
             'event' => (string) $this->request->getGet('event'),
@@ -649,26 +651,28 @@ class Printjobs extends Secure_Controller
         ];
         $data['events'] = model(Print_job_event::class)->search($data['from'], $data['to'], $data['event'], $data['term']);
 
-        return view('printjobs/history', $data);
+        return view('printjobs/log', $data);
     }
 
     /**
-     * GET /printjobs/completed: finished jobs by day, for one person or everyone.
+     * GET /printjobs/history: finished jobs by day, for one person or everyone.
      * People who only print see their own, whoever they ask for.
      */
-    public function completed(): string
+    public function history(): string
     {
         $worker = $this->isPrintOperator ? $this->personId() : max(0, (int) $this->request->getGet('worker'));
-        $from   = $this->dateFrom('from', date('Y-m-d'));
+        $from   = $this->dateFrom('from', date('Y-m-d', strtotime('-6 days')));
         $to     = $this->dateFrom('to', date('Y-m-d'));
+        $term   = is_string($this->request->getGet('q')) ? trim((string) $this->request->getGet('q')) : '';
 
-        return view('printjobs/completed', [
-            'title'  => $this->isPrintOperator ? 'My completed jobs' : 'Completed jobs',
+        return view('printjobs/history', [
+            'title'  => $this->isPrintOperator ? 'My finished jobs' : 'Finished jobs',
             'from'   => $from,
             'to'     => $to,
             'worker' => $worker,
             'people' => $this->isPrintOperator ? [] : array_column((new Print_workload())->people(), 'name', 'id'),
-            'jobs'   => $this->printJob->getFinished($worker, $from, $to),
+            'term'   => $term,
+            'jobs'   => $this->printJob->getFinished($worker, $from, $to, false, $term),
         ]);
     }
 

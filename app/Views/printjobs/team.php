@@ -34,7 +34,7 @@ $looks    = [
                         <?= $worker['current'] === [] ? '<span class="text-muted">Nothing</span>' : '' ?>
                     </td>
                     <td class="text-right"><?= $worker['jobs'] ?></td>
-                    <td class="text-right"><a href="<?= base_url('printjobs/completed?worker=' . $worker['id']) ?>" title="See the jobs <?= esc($worker['name'], 'attr') ?> completed"><?= $worker['finished'] ?> <span class="glyphicon glyphicon-list"></span></a></td>
+                    <td class="text-right"><a href="<?= esc(base_url('printjobs/history?' . http_build_query(['worker' => $worker['id'], 'from' => date('Y-m-d'), 'to' => date('Y-m-d')])), 'attr') ?>" title="See the jobs <?= esc($worker['name'], 'attr') ?> completed"><?= $worker['finished'] ?> <span class="glyphicon glyphicon-list"></span></a></td>
                     <td class="text-right"><?= $worker['load'] ?></td>
                 </tr>
             <?php endforeach; ?>
