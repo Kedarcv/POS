@@ -40,11 +40,15 @@ $next_status = [
 <?= view('partial/header') ?>
 
 <style>
-    .kanban-board { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; min-height: 400px; }
-    .kanban-column { min-width: 220px; max-width: 250px; flex: 1; background: #f8f9fa; border-radius: 6px; border: 1px solid #dee2e6; }
+    /* As wide as the window, with the steps on as many rows as it takes: never sideways. */
+    .kanban-board { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-bottom: 8px; align-items: start; }
+    @media (min-width: 768px) { .kanban-board { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 1000px) { .kanban-board { grid-template-columns: repeat(5, minmax(0, 1fr)); width: calc(100vw - 50px); margin-left: calc(50% - 50vw + 25px); } }
+    @media (min-width: 1700px) { .kanban-board { grid-template-columns: repeat(9, minmax(0, 1fr)); } .kanban-board .kanban-body { max-height: calc(100vh - 170px); } }
+    .kanban-column { min-width: 0; background: #f8f9fa; border-radius: 6px; border: 1px solid #dee2e6; }
     .kanban-header { padding: 8px 10px; font-weight: 600; font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.5px; border-radius: 5px 5px 0 0; color: #fff; display: flex; justify-content: space-between; align-items: center; }
     .kanban-header .badge { font-size: 0.85em; }
-    .kanban-body { padding: 6px; min-height: 100px; max-height: calc(100vh - 170px); overflow-y: auto; }
+    .kanban-body { padding: 6px; min-height: 60px; max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
     .kanban-card.just-moved { box-shadow: 0 0 0 3px #f59e0b; background: #fffbeb; }
     .kanban-card { background: #fff; border: 1px solid #dee2e6; border-radius: 4px; padding: 8px 10px; margin-bottom: 6px; cursor: pointer; transition: box-shadow 0.15s; font-size: 0.85em; border-left: 3px solid transparent; }
     .kanban-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
@@ -59,6 +63,11 @@ $next_status = [
     .kanban-card .job-worker .label { font-size: 0.9em; display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
     .kanban-card .advance-btn { margin-top: 5px; }
     .earlier-heading { margin: 10px 0 6px; padding: 4px 6px; font-size: 0.75em; font-weight: 700; text-transform: uppercase; color: #b02a37; background: #fdecee; border-radius: 3px; }
+    button.stat-card { width: 100%; height: 100%; color: inherit; }
+    button.stat-card:hover, button.stat-card:focus { border-color: #2c3e50; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+    button.stat-card.active { background: #2c3e50; color: #fff; }
+    button.stat-card.active small, button.stat-card.active h3 { color: #fff !important; }
+    #job_stats { display: flex; flex-wrap: wrap; }
     .stat-card { text-align: center; padding: 12px; border-radius: 6px; background: #fff; border: 1px solid #dee2e6; }
     .stat-card h3 { margin: 0; font-size: 1.8em; font-weight: 700; }
     .stat-card small { color: #6c757d; }
@@ -132,24 +141,27 @@ $next_status = [
 <!-- How the day is going -->
 <?php
 $figures = [
-    ['New today', $day['new'], ''],
-    ['Backlog from earlier days', $day['backlog'], $day['backlog'] > 0 ? 'low-stock-alert' : ''],
-    ['Finished today', $day['finished'], ''],
-    ['Ready for collection', $day['ready'], ''],
-    $is_print_operator ? ['Waiting to be accepted', count($incoming), ''] : ['Value of open jobs', to_currency($pipeline_value ?? 0), ''],
-    ['Low stock items', count($low_stock), count($low_stock) > 0 ? 'low-stock-alert' : ''],
+    ['New today', $day['new'], '', 'new'],
+    ['Backlog from earlier days', $day['backlog'], $day['backlog'] > 0 ? 'low-stock-alert' : '', 'backlog'],
+    ['Finished today', $day['finished'], '', 'finished'],
+    ['Ready for collection', $day['ready'], '', 'ready'],
+    $is_print_operator ? ['Waiting to be accepted', count($incoming), '', ''] : ['Value of open jobs', to_currency($pipeline_value ?? 0), '', ''],
+    ['Low stock items', count($low_stock), count($low_stock) > 0 ? 'low-stock-alert' : '', ''],
 ];
 ?>
 <div class="row" id="job_stats" style="margin-bottom: 12px;">
-    <?php foreach ($figures as [$label, $figure, $look]): ?>
+    <?php foreach ($figures as [$label, $figure, $look, $view]): ?>
     <div class="col-xs-6 col-sm-4 col-md-2" style="margin-bottom:8px;">
-        <div class="stat-card <?= $look ?>">
+        <?php $tag = $view === '' ? 'div' : 'button'; ?>
+        <<?= $tag ?> class="stat-card <?= $look ?>" <?= $view === '' ? '' : 'type="button" aria-pressed="false" data-view="' . $view . '" title="Show only these jobs"' ?>>
             <h3 <?= $look !== '' ? 'style="color:#dc3545;"' : '' ?>><?= $figure ?></h3>
             <small><?= $label ?></small>
-        </div>
+        </<?= $tag ?>>
     </div>
     <?php endforeach; ?>
 </div>
+
+<p id="job_view" hidden><button type="button" class="btn btn-primary btn-sm" id="job_view_all"><i class="glyphicon glyphicon-arrow-left"></i> Show all jobs</button> <strong id="job_view_name"></strong></p>
 
 <!-- Kanban Board -->
 <div class="kanban-board" id="job_board">
@@ -172,8 +184,15 @@ $figures = [
                         $card_class  = $is_overdue || $job->priority === 'urgent' ? 'overdue' : ($is_whatsapp ? 'whatsapp' : '');
                         $client_name = $names[(int) $job->id]['client'] ?? '';
                         $worker_name = $names[(int) $job->id]['worker'] ?? '';
+                        $done        = in_array($st, \App\Models\Printjob::FINISHED_STATUSES, true);
+                        $views       = array_keys(array_filter([
+                            'new'      => $job->created_at >= date('Y-m-d 00:00:00'),
+                            'backlog'  => $when === 'earlier' && ! $done,
+                            'finished' => $done && (string) $job->completed_at >= date('Y-m-d 00:00:00'),
+                            'ready'    => $st === 'ready',
+                        ]));
                         ?>
-                        <div class="kanban-card <?= $card_class ?>" data-id="<?= (int) $job->id ?>" data-href="<?= base_url('printjobs/view/' . $job->id) ?>" data-search="<?= esc(strtolower(implode(' ', [$job->job_number, $client_name, $worker_name, $job->client_phone, $job->notes, $job->material, $job->machine, \App\Models\Printjob::typeLabel($job->job_type)]))) ?>">
+                        <div class="kanban-card <?= $card_class ?>" data-views="<?= implode(' ', $views) ?>" data-id="<?= (int) $job->id ?>" data-href="<?= base_url('printjobs/view/' . $job->id) ?>" data-search="<?= esc(strtolower(implode(' ', [$job->job_number, $client_name, $worker_name, $job->client_phone, $job->notes, $job->material, $job->machine, \App\Models\Printjob::typeLabel($job->job_type)]))) ?>">
                             <div class="job-type">
                                 <?= \App\Models\Printjob::typeLabel($job->job_type) ?>
                                 <?php if ($is_whatsapp): ?>
@@ -232,24 +251,29 @@ $figures = [
 
 <script type="text/javascript">
 $(document).ready(function() {
-    var board = document.getElementById('job_board'), key = 'beamlink_job_board', saved = null;
+    var board = document.getElementById('job_board'), key = 'beamlink_job_board', saved = null, view = '';
 
     function filter() {
-        var words = $.trim($('#job_search').val()).toLowerCase().split(/\s+/), searching = words[0] !== '', found = 0;
+        var words = $.trim($('#job_search').val()).toLowerCase().split(/\s+/), searching = words[0] !== '', narrowed = searching || view !== '', found = 0;
         $(board).find('.kanban-column').each(function() {
             var shown = 0, $count = $(this).find('.today-count');
             $(this).find('.kanban-card').each(function() {
                 var text = String($(this).attr('data-search') || '');
-                var match = words.every(function(word) { return text.indexOf(word) !== -1; });
+                var match = words.every(function(word) { return text.indexOf(word) !== -1; })
+                    && (view === '' || String($(this).attr('data-views')).split(' ').indexOf(view) !== -1);
                 $(this).toggle(match);
                 shown += match ? 1 : 0;
             });
             found += shown;
             // While searching, one number for what was found and no headings.
-            $(this).find('.earlier-count, .earlier-heading').toggle(!searching);
-            $count.text(searching ? shown : $count.data('total'));
+            $(this).find('.earlier-count, .earlier-heading').toggle(!narrowed);
+            $(this).toggle(view === '' || shown > 0);
+            $count.text(narrowed ? shown : $count.data('total'));
         });
         $('#job_search_none').prop('hidden', !searching || found > 0);
+        var $chosen = $('#job_stats [data-view]').removeClass('active').attr('aria-pressed', 'false').filter('[data-view="' + view + '"]').addClass('active').attr('aria-pressed', 'true');
+        $('#job_view').prop('hidden', view === '');
+        $('#job_view_name').text(view === '' ? '' : $chosen.find('small').text() + ': ' + (found || 'none'));
         $('#job_search_clear i').attr('class', 'glyphicon glyphicon-' + (searching ? 'remove' : 'search'));
     }
     // A finished search makes way for the whole board.
@@ -259,6 +283,15 @@ $(document).ready(function() {
     }
     $('#job_search').on('input', filter).on('keydown', function(e) {
         if (e.key === 'Escape') { clearSearch(); }
+    });
+    // The day's figures are buttons: press one to see only those jobs, again for all.
+    $('#job_stats').on('click', '[data-view]', function() {
+        view = $(this).data('view') === view ? '' : $(this).data('view');
+        filter();
+    });
+    $('#job_view_all').on('click', function() {
+        view = '';
+        clearSearch();
     });
     $('#job_search_clear').on('click', function() {
         clearSearch();
@@ -277,10 +310,9 @@ $(document).ready(function() {
     function place() {
         var columns = {};
         $(board).find('.kanban-body').each(function() { columns[$(this).data('status')] = this.scrollTop; });
-        return {left: board.scrollLeft, columns: columns, page: window.pageYOffset};
+        return {columns: columns, page: window.pageYOffset, view: view};
     }
     function putBack(at) {
-        board.scrollLeft = at.left;
         $(board).find('.kanban-body').each(function() { this.scrollTop = at.columns[$(this).data('status')] || 0; });
     }
 
@@ -321,6 +353,8 @@ $(document).ready(function() {
     });
     try { saved = JSON.parse(sessionStorage.getItem(key)); } catch (e) { /* nothing saved */ }
     if (saved) {
+        view = saved.view || '';
+        filter();
         putBack(saved);
         window.scrollTo(0, saved.page);
     }

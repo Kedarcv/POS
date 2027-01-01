@@ -221,6 +221,10 @@ final class PrintOperatorTest extends CIUnitTestCase
         $this->assertStringContainsString('Backlog, earlier days (1)', $board);
         $this->assertStringContainsString('Not collected, earlier days (1)', $board);
         $this->assertStringNotContainsString('GONE-OLD', $board);
+
+        foreach (['OPEN-NEW' => 'new', 'OPEN-OLD' => 'backlog', 'READY-NEW' => 'finished ready', 'READY-OLD' => 'ready', 'GONE-NEW' => ''] as $number => $views) {
+            $this->assertMatchesRegularExpression('#data-views="' . $views . '"[^>]*data-search="' . strtolower($number) . '#', $board, 'What its button shows.');
+        }
         $this->signIn(1);
         $history = (string) $this->get('printjobs/history', ['q' => 'GONE'])->response()->getBody();
         $this->assertStringContainsString('GONE-OLD', $history);

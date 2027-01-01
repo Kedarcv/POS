@@ -57,7 +57,12 @@ $next_status = [
 </div>
 
 <div id="my_jobs">
-<h4>Today (<?= count($today) ?>)</h4>
+<div class="btn-group" style="margin-bottom:6px;">
+    <?php foreach (['my_today' => ['Today', $today], 'my_backlog' => ['Backlog', $backlog], 'finished_today' => ['Finished today', $finished], 'uncollected' => ['Waiting for collection', $uncollected]] as $part => [$label, $list]): ?>
+        <button type="button" class="btn btn-sm btn-<?= $part === 'my_backlog' && $list !== [] ? 'danger' : 'default' ?>" data-jump="<?= $part ?>" <?= $list === [] ? 'disabled' : '' ?>><?= $label ?> <span class="badge"><?= count($list) ?></span></button>
+    <?php endforeach; ?>
+</div>
+<h4 id="my_today">Today (<?= count($today) ?>)</h4>
 <?php if ($today === []): ?>
     <p class="text-muted">No new jobs waiting for you today.</p>
 <?php endif; ?>
@@ -148,6 +153,9 @@ $(document).ready(function() {
         if (!$(e.target).closest('a, button').length) {
             window.location = '<?= base_url('printjobs/view/') ?>' + $(this).data('id');
         }
+    });
+    $('#my_jobs').on('click', '[data-jump]', function() {
+        document.getElementById($(this).data('jump')).scrollIntoView({behavior: 'smooth'});
     });
     // New and moved jobs show without loading the page again.
     window.refreshJobs = function() {
