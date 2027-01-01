@@ -110,6 +110,17 @@ final class JobBillingTest extends CIUnitTestCase
         yield 'not on the list' => [['tshirt', '', 100.0, 100.0, 1], 0.0];
     }
 
+    public function testDtfIsSoldByItsLengthWhateverTheWidth(): void
+    {
+        $this->price(['name' => 'DTF Print', 'job_type' => 'dtf', 'material' => 'DTF Print', 'price_per_unit' => 8, 'price_basis' => 'metre']);
+        $prices = new Print_prices();
+
+        foreach ([null, 550.0, 1000.0] as $width) {
+            $this->assertSame([16.0, 4.0], [$prices->quote('dtf', 'DTF Print', $width, 2000.0, 1)['total'], $prices->quote('dtf', 'DTF Print', $width, 500.0, 1)['total']]);
+        }
+        $this->assertSame([0.0, 'Enter the length in the height box to get the price.'], array_values(array_intersect_key($prices->quote('dtf', 'DTF Print', 550.0, null, 1), ['total' => 1, 'problem' => 1])));
+    }
+
     public function testThePriceDependsOnHowItIsPrinted(): void
     {
         $this->price(['name' => 'Vinyl Print, Ecosolvent', 'job_type' => 'large_format', 'material' => 'Vinyl Print', 'print_method' => 'Ecosolvent', 'machine' => 'Eco', 'price_per_unit' => 8, 'price_basis' => 'm2']);

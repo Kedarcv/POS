@@ -75,7 +75,12 @@ class Print_prices
         usort($rows, static fn (object $a, object $b): int => [self::key((string) $a->material) === '', $a->print_method === '', $size($a), -(int) $a->min_quantity, (int) $a->id] <=> [self::key((string) $b->material) === '', $b->print_method === '', $size($b), -(int) $b->min_quantity, (int) $b->id]);
         $row              = $rows[0];
         $about['machine'] = (string) $row->machine;
-        if (! $sized && ($row->price_basis !== self::PIECE || $size($row) !== PHP_INT_MAX)) {
+        // Sold by length, like DTF film: the width does not change the price.
+        $byLength = $row->price_basis === self::METRE && $size($row) === PHP_INT_MAX;
+        if ($byLength && $heightMm <= 0) {
+            return $this->none('Enter the length in the height box to get the price.', $about);
+        }
+        if (! $sized && ! $byLength && ($row->price_basis !== self::PIECE || $size($row) !== PHP_INT_MAX)) {
             return $this->none('Enter the width and height to get the price.', $about);
         }
 
